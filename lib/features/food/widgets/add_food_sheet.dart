@@ -566,7 +566,7 @@ class _AddFoodSheetState extends State<AddFoodSheet> {
                             ? null
                             : () => copyJsonToClipboard(
                                 context,
-                                widget.entry!.toExportJson(),
+                                widget.entry!.exportRecords(),
                                 message:
                                     'Copied ${widget.entry!.foodName} as JSON.',
                               ),

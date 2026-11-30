@@ -1,0 +1,69 @@
+# Trends Tab JSON Export Format
+
+Tapping **Export JSON** copies only the foods eaten in the selected window. Each row has the food name, calories, quantity, category, timestamp, and any known macros (`protein`, `fats`, `sugar`). Preset ids, notes, and nested preset items are omitted.
+
+A meal built from several foods becomes one row per food, using that food's own quantity, calories, and macros at the meal's timestamp.
+
+## Day
+
+```json
+{
+  "date": "2026-11-24",
+  "entries": [
+    {
+      "foodName": "Chapati",
+      "calories": 360,
+      "quantity": 3,
+      "category": "Healthy",
+      "timestamp": "2026-11-24T15:20:00.000Z",
+      "protein": 8,
+      "fats": 28,
+      "sugar": 2
+    }
+  ]
+}
+```
+
+## Week
+
+```json
+{
+  "start": "2026-11-23",
+  "end": "2026-11-29",
+  "entries": [
+    {
+      "foodName": "Oats",
+      "calories": 300,
+      "quantity": 80,
+      "category": "Healthy",
+      "timestamp": "2026-11-23T08:10:00.000Z",
+      "protein": 10,
+      "fats": 6
+    }
+  ]
+}
+```
+
+## Month
+
+```json
+{
+  "month": "2026-11",
+  "entries": [
+    {
+      "foodName": "Milk",
+      "calories": 80,
+      "quantity": 1,
+      "category": "Healthy",
+      "timestamp": "2026-11-23T08:10:00.000Z",
+      "sugar": 8
+    }
+  ]
+}
+```
+
+## Notes
+
+- Macros are included only when the food has a value for them.
+- Entries stay newest-first.
+- **Copy JSON** on an entry uses the same row shape. A multi-food meal copies one row per food.

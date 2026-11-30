@@ -152,17 +152,6 @@ class FoodEntry implements TrackerEntry {
     return found ? total : null;
   }
 
-  /// Entry JSON with the protein total shown in the UI.
-  ///
-  /// Stored files keep [protein] optional, but a clipboard export should match
-  /// the screen, so the derived [totalProtein] is included when it is known.
-  Map<String, dynamic> toExportJson() {
-    final json = toJson();
-    final total = totalProtein;
-    if (total != null) json['totalProtein'] = total;
-    return json;
-  }
-
   /// Total fats in the entry, when known.
   final num? fats;
 
@@ -230,5 +219,42 @@ class FoodEntry implements TrackerEntry {
       if (unit != null) 'unit': unit,
       if (comment != null) 'comment': comment,
     };
+  }
+
+  /// Clipboard/export rows: food, calories, quantity, category, time, and macros.
+  ///
+  /// Preset ids, notes, and nested item objects are omitted. A meal built
+  /// from several foods becomes one row per food, using that food's own
+  /// quantity, calories, and macros at the meal's timestamp.
+  List<Map<String, dynamic>> exportRecords() {
+    final timestamp = this.timestamp.toUtc().toIso8601String();
+    if (items.isEmpty) {
+      return [
+        {
+          'foodName': foodName,
+          'calories': calories,
+          'quantity': quantity,
+          'category': category,
+          'timestamp': timestamp,
+          if (protein != null) 'protein': protein,
+          if (fats != null) 'fats': fats,
+          if (sugar != null) 'sugar': sugar,
+        },
+      ];
+    }
+
+    return [
+      for (final item in items)
+        {
+          'foodName': item.name,
+          'calories': item.totalCalories,
+          'quantity': item.quantity,
+          'category': category,
+          'timestamp': timestamp,
+          if (item.totalProtein != null) 'protein': item.totalProtein,
+          if (item.totalFats != null) 'fats': item.totalFats,
+          if (item.totalSugar != null) 'sugar': item.totalSugar,
+        },
+    ];
   }
 }

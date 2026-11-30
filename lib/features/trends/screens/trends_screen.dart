@@ -121,10 +121,11 @@ class _TrendsScreenState extends State<TrendsScreen> {
     final report = _report;
     if (report == null) return;
 
-    copyJsonToClipboard(context, {
-      'exportedAt': DateTime.now().toUtc().toIso8601String(),
-      ...report.toJson(entries: _entries),
-    }, message: 'Copied $_periodTitle trends as JSON.');
+    copyJsonToClipboard(
+      context,
+      report.mealsExportJson(_entries),
+      message: 'Copied $_periodTitle meals as JSON.',
+    );
   }
 
   String get _periodTitle {

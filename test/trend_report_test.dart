@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:junk_food_tracker/features/food/models/food_entry.dart';
+import 'package:junk_food_tracker/features/food/models/food_preset.dart';
 import 'package:junk_food_tracker/features/trends/models/trend_report.dart';
 
 void main() {
@@ -229,5 +230,127 @@ void main() {
     expect(report.entryCount, 2);
     expect(report.dailyBuckets.single.date, DateTime(2026, 11, 18));
     expect(report.dailyBuckets.single.totalCalories, 300);
+  });
+
+  test('meals export matches vault day/week/month JSON shapes', () {
+    final dayPeriod = TrendPeriod.containing(
+      TrendRange.day,
+      DateTime(2026, 11, 18),
+    );
+    final dayReport = TrendReport.fromEntries(
+      period: dayPeriod,
+      entries: entries,
+      isJunkCategory: isJunk,
+      now: now,
+    );
+    final dayJson = dayReport.mealsExportJson(entries);
+    expect(dayJson.keys, ['date', 'entries']);
+    expect(dayJson['date'], '2026-11-18');
+    expect(dayJson['entries'], hasLength(2));
+    expect(
+      (dayJson['entries'] as List).map((entry) => entry['foodName']),
+      ['Food 4', 'Food 3'],
+    );
+    expect((dayJson['entries'] as List).first.keys, [
+      'foodName',
+      'calories',
+      'quantity',
+      'category',
+      'timestamp',
+    ]);
+
+    final weekPeriod = TrendPeriod.containing(
+      TrendRange.week,
+      DateTime(2026, 11, 18),
+    );
+    final weekReport = TrendReport.fromEntries(
+      period: weekPeriod,
+      entries: entries,
+      isJunkCategory: isJunk,
+      now: now,
+    );
+    final weekJson = weekReport.mealsExportJson(entries);
+    expect(weekJson.keys, ['start', 'end', 'entries']);
+    expect(weekJson['start'], '2026-11-16');
+    expect(weekJson['end'], '2026-11-22');
+    expect(weekJson['entries'], hasLength(5));
+
+    final monthPeriod = TrendPeriod.containing(
+      TrendRange.month,
+      DateTime(2026, 11, 18),
+    );
+    final monthReport = TrendReport.fromEntries(
+      period: monthPeriod,
+      entries: entries,
+      isJunkCategory: isJunk,
+      now: now,
+    );
+    final monthJson = monthReport.mealsExportJson(entries);
+    expect(monthJson.keys, ['month', 'entries']);
+    expect(monthJson['month'], '2026-11');
+    expect(monthJson['entries'], hasLength(6));
+    expect(
+      (monthJson['entries'] as List).first.keys,
+      isNot(contains('presetId')),
+    );
+  });
+
+  test('export flattens meal foods and keeps their macros', () {
+    final meal = FoodEntry(
+      id: 'meal',
+      foodName: 'Breakfast',
+      calories: 300,
+      category: 'Healthy',
+      timestamp: DateTime(2026, 11, 18, 8),
+      items: const [
+        FoodGroupItem(
+          presetId: 'oats',
+          name: 'Oats',
+          quantity: 80,
+          baseQuantity: 40,
+          calories: 150,
+          protein: 5,
+          fats: 3,
+        ),
+        FoodGroupItem(
+          presetId: 'milk',
+          name: 'Milk',
+          quantity: 1,
+          calories: 80,
+          sugar: 8,
+        ),
+      ],
+    );
+    final period = TrendPeriod.containing(
+      TrendRange.day,
+      DateTime(2026, 11, 18),
+    );
+    final report = TrendReport.fromEntries(
+      period: period,
+      entries: [meal],
+      isJunkCategory: isJunk,
+      now: now,
+    );
+
+    final exported = report.mealsExportJson([meal])['entries'] as List;
+    expect(exported, [
+      {
+        'foodName': 'Oats',
+        'calories': 300,
+        'quantity': 80,
+        'category': 'Healthy',
+        'timestamp': meal.timestamp.toUtc().toIso8601String(),
+        'protein': 10,
+        'fats': 6,
+      },
+      {
+        'foodName': 'Milk',
+        'calories': 80,
+        'quantity': 1,
+        'category': 'Healthy',
+        'timestamp': meal.timestamp.toUtc().toIso8601String(),
+        'sugar': 8,
+      },
+    ]);
   });
 }
