@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:junk_food_tracker/core/models/app_config.dart';
 import 'package:junk_food_tracker/core/services/calorie_reminder_service.dart';
 import 'package:junk_food_tracker/core/state/tracker_state.dart';
 import 'package:junk_food_tracker/features/settings/screens/feature_requests_screen.dart';
@@ -45,10 +46,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _buildGoalCard(state),
           const SizedBox(height: 24),
           const _SectionHeader(
-            title: 'Daily Reminder',
-            subtitle: 'Get a notification with the calories logged that day.',
+            title: 'Reminders',
+            subtitle: 'A daily calorie summary and optional meal prompts.',
           ),
           _buildReminderCard(state),
+          const SizedBox(height: 12),
+          _buildMealRemindersCard(state),
           const SizedBox(height: 24),
           const _SectionHeader(
             title: 'Food Categories',
@@ -248,6 +251,77 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Widget _buildMealRemindersCard(TrackerState state) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          _buildMealReminderTile(
+            state,
+            MealReminderType.breakfast,
+            'Breakfast',
+            Icons.free_breakfast_outlined,
+          ),
+          const Divider(height: 1, indent: 16, endIndent: 16),
+          _buildMealReminderTile(
+            state,
+            MealReminderType.lunch,
+            'Lunch',
+            Icons.lunch_dining_outlined,
+          ),
+          const Divider(height: 1, indent: 16, endIndent: 16),
+          _buildMealReminderTile(
+            state,
+            MealReminderType.dinner,
+            'Dinner',
+            Icons.dinner_dining_outlined,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMealReminderTile(
+    TrackerState state,
+    MealReminderType type,
+    String label,
+    IconData icon,
+  ) {
+    final reminder = state.config.reminderFor(type);
+    final timeLabel = TimeOfDay(
+      hour: reminder.hour,
+      minute: reminder.minute,
+    ).format(context);
+    final keyName = type.name;
+
+    return ListTile(
+      key: Key('meal-reminder-$keyName-tile'),
+      leading: Icon(icon),
+      title: Text('$label reminder'),
+      subtitle: Text(
+        reminder.enabled ? 'Sent at $timeLabel' : 'Off · $timeLabel',
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            key: Key('meal-reminder-$keyName-time'),
+            tooltip: 'Change $label reminder time',
+            onPressed: () =>
+                unawaited(_pickMealReminderTime(state, type, label)),
+            icon: const Icon(Icons.schedule_rounded),
+          ),
+          Switch(
+            key: Key('meal-reminder-$keyName-switch'),
+            value: reminder.enabled,
+            onChanged: (value) =>
+                unawaited(_setMealReminderEnabled(state, type, value)),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCategoriesCard(TrackerState state) {
     final categories = state.foodCategories;
 
@@ -364,23 +438,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _setReminderEnabled(TrackerState state, bool enabled) async {
-    if (enabled) {
-      final allowed = await CalorieReminderService.instance.requestPermission();
-      if (!mounted) return;
-      if (!allowed) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Notifications are blocked. Allow them for StrideTracker in '
-              'system settings to receive reminders.',
-            ),
-          ),
-        );
-        return;
-      }
-    }
-
+    if (enabled && !await _ensureNotificationsAllowed()) return;
     await state.setDailyReminderEnabled(enabled);
+  }
+
+  Future<void> _setMealReminderEnabled(
+    TrackerState state,
+    MealReminderType type,
+    bool enabled,
+  ) async {
+    if (enabled && !await _ensureNotificationsAllowed()) return;
+    await state.setMealReminderEnabled(type, enabled);
+  }
+
+  Future<bool> _ensureNotificationsAllowed() async {
+    final allowed = await CalorieReminderService.instance.requestPermission();
+    if (!mounted) return false;
+    if (allowed) return true;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text(
+          'Notifications are blocked. Allow them for StrideTracker in '
+          'system settings to receive reminders.',
+        ),
+        action: SnackBarAction(
+          label: 'Settings',
+          onPressed: () => unawaited(
+            CalorieReminderService.instance.openNotificationSettings(),
+          ),
+        ),
+      ),
+    );
+    return false;
   }
 
   Future<void> _pickReminderTime(TrackerState state) async {
@@ -395,6 +485,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (picked == null || !mounted) return;
     await state.setDailyReminderTime(picked.hour, picked.minute);
+  }
+
+  Future<void> _pickMealReminderTime(
+    TrackerState state,
+    MealReminderType type,
+    String label,
+  ) async {
+    final reminder = state.config.reminderFor(type);
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: reminder.hour, minute: reminder.minute),
+      helpText: '$label reminder time',
+    );
+    if (picked == null || !mounted) return;
+    await state.setMealReminderTime(type, picked.hour, picked.minute);
   }
 
   Future<void> _addCategory() async {

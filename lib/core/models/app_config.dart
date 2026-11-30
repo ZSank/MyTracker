@@ -1,3 +1,48 @@
+/// Which meal a reminder belongs to.
+enum MealReminderType { breakfast, lunch, dinner }
+
+/// A time-of-day reminder for one meal.
+class MealReminder {
+  const MealReminder({
+    required this.enabled,
+    required this.hour,
+    required this.minute,
+  });
+
+  factory MealReminder.fromJson(
+    Object? json, {
+    required MealReminder fallback,
+  }) {
+    if (json is! Map) return fallback;
+    final enabled = json['enabled'];
+    final hour = json['hour'];
+    final minute = json['minute'];
+    return MealReminder(
+      enabled: enabled is bool ? enabled : fallback.enabled,
+      hour: hour is int && hour >= 0 && hour <= 23 ? hour : fallback.hour,
+      minute: minute is int && minute >= 0 && minute <= 59
+          ? minute
+          : fallback.minute,
+    );
+  }
+
+  final bool enabled;
+  final int hour;
+  final int minute;
+
+  MealReminder copyWith({bool? enabled, int? hour, int? minute}) {
+    return MealReminder(
+      enabled: enabled ?? this.enabled,
+      hour: hour ?? this.hour,
+      minute: minute ?? this.minute,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {'enabled': enabled, 'hour': hour, 'minute': minute};
+  }
+}
+
 /// Contents of `config.json`.
 ///
 /// This object is loaded once at startup, kept in memory by [TrackerState] and
@@ -12,6 +57,9 @@ class AppConfig {
     this.dailyReminderEnabled = false,
     this.dailyReminderHour = defaultReminderHour,
     this.dailyReminderMinute = defaultReminderMinute,
+    this.breakfastReminder = defaultBreakfastReminder,
+    this.lunchReminder = defaultLunchReminder,
+    this.dinnerReminder = defaultDinnerReminder,
   }) : junkFoodCategories = List.unmodifiable(junkFoodCategories),
        foodCategories = List.unmodifiable(foodCategories),
        enabledModules = List.unmodifiable(enabledModules);
@@ -39,7 +87,6 @@ class AppConfig {
     final reminderEnabled = json['dailyReminderEnabled'];
     final reminderHour = json['dailyReminderHour'];
     final reminderMinute = json['dailyReminderMinute'];
-
     return AppConfig(
       vaultVersion: vaultVersion is int ? vaultVersion : defaults.vaultVersion,
       dailyCalorieGoal: calorieGoal is int && calorieGoal > 0
@@ -62,12 +109,39 @@ class AppConfig {
           reminderMinute is int && _isValidMinute(reminderMinute)
           ? reminderMinute
           : defaults.dailyReminderMinute,
+      breakfastReminder: MealReminder.fromJson(
+        json['breakfastReminder'],
+        fallback: defaults.breakfastReminder,
+      ),
+      lunchReminder: MealReminder.fromJson(
+        json['lunchReminder'],
+        fallback: defaults.lunchReminder,
+      ),
+      dinnerReminder: MealReminder.fromJson(
+        json['dinnerReminder'],
+        fallback: defaults.dinnerReminder,
+      ),
     );
   }
 
   static const int currentVaultVersion = 1;
   static const int defaultReminderHour = 21;
   static const int defaultReminderMinute = 0;
+  static const MealReminder defaultBreakfastReminder = MealReminder(
+    enabled: false,
+    hour: 8,
+    minute: 0,
+  );
+  static const MealReminder defaultLunchReminder = MealReminder(
+    enabled: false,
+    hour: 13,
+    minute: 0,
+  );
+  static const MealReminder defaultDinnerReminder = MealReminder(
+    enabled: false,
+    hour: 19,
+    minute: 0,
+  );
 
   final int vaultVersion;
   final int dailyCalorieGoal;
@@ -84,6 +158,23 @@ class AppConfig {
   /// Minute of the daily reminder (0-59).
   final int dailyReminderMinute;
 
+  /// Breakfast prompt settings.
+  final MealReminder breakfastReminder;
+
+  /// Lunch prompt settings.
+  final MealReminder lunchReminder;
+
+  /// Dinner prompt settings.
+  final MealReminder dinnerReminder;
+
+  MealReminder reminderFor(MealReminderType type) {
+    return switch (type) {
+      MealReminderType.breakfast => breakfastReminder,
+      MealReminderType.lunch => lunchReminder,
+      MealReminderType.dinner => dinnerReminder,
+    };
+  }
+
   bool isJunkCategory(String category) => junkFoodCategories.contains(category);
 
   AppConfig copyWith({
@@ -95,6 +186,9 @@ class AppConfig {
     bool? dailyReminderEnabled,
     int? dailyReminderHour,
     int? dailyReminderMinute,
+    MealReminder? breakfastReminder,
+    MealReminder? lunchReminder,
+    MealReminder? dinnerReminder,
   }) {
     return AppConfig(
       vaultVersion: vaultVersion ?? this.vaultVersion,
@@ -105,6 +199,9 @@ class AppConfig {
       dailyReminderEnabled: dailyReminderEnabled ?? this.dailyReminderEnabled,
       dailyReminderHour: dailyReminderHour ?? this.dailyReminderHour,
       dailyReminderMinute: dailyReminderMinute ?? this.dailyReminderMinute,
+      breakfastReminder: breakfastReminder ?? this.breakfastReminder,
+      lunchReminder: lunchReminder ?? this.lunchReminder,
+      dinnerReminder: dinnerReminder ?? this.dinnerReminder,
     );
   }
 
@@ -118,6 +215,9 @@ class AppConfig {
       'dailyReminderEnabled': dailyReminderEnabled,
       'dailyReminderHour': dailyReminderHour,
       'dailyReminderMinute': dailyReminderMinute,
+      'breakfastReminder': breakfastReminder.toJson(),
+      'lunchReminder': lunchReminder.toJson(),
+      'dinnerReminder': dinnerReminder.toJson(),
     };
   }
 

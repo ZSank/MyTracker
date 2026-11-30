@@ -407,6 +407,42 @@ class TrackerState extends ChangeNotifier {
     );
   }
 
+  Future<void> setMealReminderEnabled(
+    MealReminderType type,
+    bool enabled,
+  ) async {
+    final reminder = _config.reminderFor(type);
+    if (enabled == reminder.enabled) return;
+    await _updateMealReminder(type, reminder.copyWith(enabled: enabled));
+  }
+
+  Future<void> setMealReminderTime(
+    MealReminderType type,
+    int hour,
+    int minute,
+  ) async {
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return;
+    final reminder = _config.reminderFor(type);
+    if (hour == reminder.hour && minute == reminder.minute) return;
+    await _updateMealReminder(
+      type,
+      reminder.copyWith(hour: hour, minute: minute),
+    );
+  }
+
+  Future<void> _updateMealReminder(
+    MealReminderType type,
+    MealReminder reminder,
+  ) async {
+    await updateConfig(switch (type) {
+      MealReminderType.breakfast => _config.copyWith(
+        breakfastReminder: reminder,
+      ),
+      MealReminderType.lunch => _config.copyWith(lunchReminder: reminder),
+      MealReminderType.dinner => _config.copyWith(dinnerReminder: reminder),
+    });
+  }
+
   Future<bool> addFoodCategory(String category) async {
     final value = category.trim();
     final alreadyExists = _config.foodCategories.any(
