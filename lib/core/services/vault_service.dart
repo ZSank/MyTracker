@@ -44,6 +44,14 @@ class VaultService {
   static final RegExp _legacyDayFilePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
   static final RegExp _monthFilePattern = RegExp(r'^\d{4}-\d{2}$');
 
+  /// Files created when the text note was written with a JSON MIME type.
+  ///
+  /// Android providers appended `.json`, producing names such as
+  /// `feature_requests.txt.json` and `feature_requests.txt (1).json`.
+  static final RegExp _legacyFeatureRequestPattern = RegExp(
+    r'^feature_requests(?:\.txt)?(?: \((\d+)\))?\.json$',
+  );
+
   String? _rootPath;
   VaultStore? _store;
   Future<void> _writeTail = Future<void>.value();
@@ -206,7 +214,51 @@ class VaultService {
   /// Reads the free-form feature request notes stored in the vault root.
   Future<String> loadFeatureRequests() async {
     final raw = await _vaultStore.readText(const [featureRequestsFileName]);
-    return raw ?? '';
+    if (raw != null) return raw;
+
+    return await _recoverLegacyFeatureRequests() ?? '';
+  }
+
+  /// Moves notes out of the broken `feature_requests.txt*.json` files.
+  ///
+  /// Older builds wrote the note with a JSON MIME type, so Android saved it
+  /// under names such as `feature_requests.txt.json` and
+  /// `feature_requests.txt (1).json`. The newest numbered file is copied to
+  /// the correct name, then the broken duplicates are removed.
+  Future<String?> _recoverLegacyFeatureRequests() async {
+    final names = await _vaultStore.listFileNames(const []);
+    final candidates = names
+        .where(_legacyFeatureRequestPattern.hasMatch)
+        .toList();
+    if (candidates.isEmpty) return null;
+
+    candidates.sort((a, b) {
+      final byIndex = _legacyFeatureRequestIndex(a)
+          .compareTo(_legacyFeatureRequestIndex(b));
+      return byIndex != 0 ? byIndex : a.compareTo(b);
+    });
+
+    final latest = candidates.last;
+    final text = await _vaultStore.readText([latest]);
+    if (text == null) return null;
+
+    await writeFeatureRequests(text);
+
+    for (final name in candidates) {
+      try {
+        await _vaultStore.deleteFile([name]);
+      } catch (_) {
+        // The notes are already safe in feature_requests.txt. Leaving a
+        // duplicate behind is harmless if a provider refuses to delete it.
+      }
+    }
+    return text;
+  }
+
+  int _legacyFeatureRequestIndex(String name) {
+    final match = _legacyFeatureRequestPattern.firstMatch(name);
+    final suffix = match?.group(1);
+    return suffix == null ? 0 : int.tryParse(suffix) ?? 0;
   }
 
   /// Writes the feature request notes as plain text in the vault root.

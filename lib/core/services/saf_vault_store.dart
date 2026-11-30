@@ -61,10 +61,20 @@ class SafVaultStore implements VaultStore {
     await _saf.writeFileBytes(
       parentUri,
       fileName,
-      'application/json',
+      _mimeTypeFor(fileName),
       bytes,
       overwrite: true,
     );
+  }
+
+  /// SAF providers append an extension based on the MIME type. Using
+  /// `application/json` for a `.txt` file made Android create
+  /// `feature_requests.txt.json`, which could never be found again by name.
+  String _mimeTypeFor(String fileName) {
+    final lower = fileName.toLowerCase();
+    if (lower.endsWith('.txt')) return 'text/plain';
+    if (lower.endsWith('.json')) return 'application/json';
+    return 'application/octet-stream';
   }
 
   @override
