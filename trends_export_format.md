@@ -67,3 +67,29 @@ A meal built from several foods becomes one row per food, using that food's own 
 - Macros are included only when the food has a value for them.
 - Entries stay newest-first.
 - **Copy JSON** on an entry uses the same row shape. A multi-food meal copies one row per food.
+
+# Body Measurements JSON Export
+
+**Export JSON** on the Weight & Body screen copies the weigh-ins inside the selected range, oldest first.
+
+```json
+{
+  "exportedAt": "2026-12-04T09:15:00.000Z",
+  "rangeDays": 30,
+  "entries": [
+    {
+      "id": "6a1f...",
+      "timestamp": "2026-12-04T07:00:00.000Z",
+      "weightKg": 72.4,
+      "bodyFatPercent": 18.5,
+      "waistCm": 80,
+      "chestCm": 95.5,
+      "armsCm": 32,
+      "note": "Morning, after bathroom"
+    }
+  ]
+}
+```
+
+Weight is always in kilograms and measurements in centimetres. Optional fields are omitted when they were not recorded, and at most one weigh-in is kept per calendar day.
+

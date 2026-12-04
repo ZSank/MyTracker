@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:junk_food_tracker/core/models/app_config.dart';
 import 'package:junk_food_tracker/core/services/vault_service.dart';
 import 'package:junk_food_tracker/core/utils/date_key.dart';
+import 'package:junk_food_tracker/features/body/models/body_entry.dart';
 import 'package:junk_food_tracker/features/food/models/daily_food_log.dart';
 import 'package:junk_food_tracker/features/food/models/food_entry.dart';
 import 'package:junk_food_tracker/features/food/models/food_preset.dart';
@@ -31,6 +32,8 @@ class TrackerState extends ChangeNotifier {
   final Map<String, Future<DailyFoodLog>> _logLoads = {};
   final Map<String, List<WorkoutEntry>> _workoutsByMonth = {};
   final Set<String> _loadedWorkoutMonths = {};
+  final Map<String, List<BodyEntry>> _bodyByMonth = {};
+  final Set<String> _loadedBodyMonths = {};
 
   VaultStatus _status = VaultStatus.initializing;
   AppConfig _config = AppConfig.defaults();
@@ -133,6 +136,51 @@ class TrackerState extends ChangeNotifier {
 
   /// Food calories minus today's extra workout calories.
   int get todayNetCalories => todayTotalCalories - todayBurnedCalories;
+
+  /// Weigh-ins recorded for [date], newest first.
+  List<BodyEntry> bodyEntriesForDate(DateTime date) {
+    final entries = _bodyByMonth[monthKey(date)];
+    if (entries == null) return const <BodyEntry>[];
+    return List.unmodifiable(
+      entries.where((entry) => isSameDate(entry.timestamp, date)),
+    );
+  }
+
+  /// The most recent weigh-in among the months loaded so far.
+  BodyEntry? get latestBodyEntry {
+    BodyEntry? latest;
+    for (final entries in _bodyByMonth.values) {
+      for (final entry in entries) {
+        if (latest == null || entry.timestamp.isAfter(latest.timestamp)) {
+          latest = entry;
+        }
+      }
+    }
+    return latest;
+  }
+
+  /// Weigh-ins between [start] and [end] (inclusive), oldest first.
+  ///
+  /// Call [ensureBodyRangeLoaded] first; months that are not loaded are simply
+  /// skipped.
+  List<BodyEntry> bodyEntriesInRange(DateTime start, DateTime end) {
+    final first = dateOnly(start);
+    final last = dateOnly(end);
+    if (last.isBefore(first)) return const <BodyEntry>[];
+
+    final entries = <BodyEntry>[];
+    for (final monthEntries in _bodyByMonth.values) {
+      for (final entry in monthEntries) {
+        final day = dateOnly(entry.timestamp);
+        if (!day.isBefore(first) && !day.isAfter(last)) {
+          entries.add(entry);
+        }
+      }
+    }
+
+    entries.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    return List.unmodifiable(entries);
+  }
 
   int get todayJunkCalories =>
       todayLog?.junkCalories(_config.junkFoodCategories.toSet()) ?? 0;
@@ -352,7 +400,15 @@ class TrackerState extends ChangeNotifier {
       _logLoads.clear();
       _workoutsByMonth.clear();
       _loadedWorkoutMonths.clear();
-      await _loadWorkoutMonth(DateTime.now());
+      _bodyByMonth.clear();
+      _loadedBodyMonths.clear();
+      final now = DateTime.now();
+      await _loadWorkoutMonth(now);
+      await Future.wait([
+        _loadBodyMonth(now),
+        _loadBodyMonth(DateTime(now.year, now.month - 1)),
+        _loadBodyMonth(DateTime(now.year, now.month - 2)),
+      ]);
 
       final openedPath = _vault.rootPath!;
       _vaultPath = openedPath;
@@ -613,6 +669,113 @@ class TrackerState extends ChangeNotifier {
 
     _loadedWorkoutMonths.add(key);
     return _workoutsByMonth[key]!;
+  }
+
+  /// Loads every month touched by [start]..[end] into the body cache.
+  Future<void> ensureBodyRangeLoaded(DateTime start, DateTime end) async {
+    final first = dateOnly(start);
+    final last = dateOnly(end);
+    if (last.isBefore(first)) return;
+
+    var month = monthOnly(first);
+    final lastMonth = monthOnly(last);
+    final loads = <Future<List<BodyEntry>>>[];
+    while (!month.isAfter(lastMonth)) {
+      loads.add(_loadBodyMonth(month));
+      month = DateTime(month.year, month.month + 1);
+    }
+
+    await Future.wait(loads);
+    _notify();
+  }
+
+  /// Loads the month containing [date] into the body cache.
+  Future<void> ensureBodyLoaded(DateTime date) async {
+    await _loadBodyMonth(date);
+    _notify();
+  }
+
+  /// Adds a new weigh-in or replaces the entry for the same day.
+  ///
+  /// Only one weigh-in is kept per calendar day: saving a second entry for the
+  /// same day replaces the earlier one, even when the id differs.
+  ///
+  /// Pass the entry being edited as [previous] so changing its date also
+  /// removes the old copy, including when the move crosses a month boundary.
+  Future<void> saveBodyEntry(BodyEntry entry, {BodyEntry? previous}) async {
+    final month = monthOnly(entry.timestamp);
+    final key = monthKey(month);
+
+    if (previous != null) {
+      final previousMonth = monthOnly(previous.timestamp);
+      if (monthKey(previousMonth) != key) {
+        await _loadBodyMonth(previousMonth);
+        final previousKey = monthKey(previousMonth);
+        final current = _bodyByMonth[previousKey] ?? const <BodyEntry>[];
+        final remaining = current
+            .where((existing) => existing.id != previous.id)
+            .toList();
+        if (remaining.length != current.length) {
+          _bodyByMonth[previousKey] = List.unmodifiable(remaining);
+          _notify();
+          await _persist(
+            () => _vault.writeBodyEntriesForMonth(previousMonth, remaining),
+          );
+        }
+      }
+    }
+
+    await _loadBodyMonth(month);
+
+    final dayKey = dateKey(entry.timestamp);
+    final updated = [
+      ...?_bodyByMonth[key]?.where(
+        (existing) =>
+            existing.id != entry.id &&
+            existing.id != previous?.id &&
+            dateKey(existing.timestamp) != dayKey,
+      ),
+      entry,
+    ]..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+
+    _bodyByMonth[key] = List.unmodifiable(updated);
+    _notify();
+    await _persist(() => _vault.writeBodyEntriesForMonth(month, updated));
+  }
+
+  Future<void> deleteBodyEntry(BodyEntry entry) async {
+    final month = monthOnly(entry.timestamp);
+    final key = monthKey(month);
+    await _loadBodyMonth(month);
+
+    final current = _bodyByMonth[key] ?? const <BodyEntry>[];
+    final remaining = current
+        .where((existing) => existing.id != entry.id)
+        .toList();
+    if (remaining.length == current.length) return;
+
+    _bodyByMonth[key] = List.unmodifiable(remaining);
+    _notify();
+    await _persist(() => _vault.writeBodyEntriesForMonth(month, remaining));
+  }
+
+  Future<List<BodyEntry>> _loadBodyMonth(DateTime date) async {
+    final key = monthKey(date);
+    if (_loadedBodyMonths.contains(key)) {
+      return _bodyByMonth[key] ?? const <BodyEntry>[];
+    }
+
+    try {
+      final entries = await _vault.loadBodyEntriesForMonth(date);
+      _bodyByMonth[key] = List.unmodifiable(entries);
+    } on StateError {
+      // Lightweight in-memory vault services may not expose body storage.
+      // Treat those as having no weigh-ins instead of failing the whole vault.
+      _bodyByMonth[key] = const <BodyEntry>[];
+    }
+
+    _loadedBodyMonths.add(key);
+    return _bodyByMonth[key]!;
   }
 
   /// Replaces an entry, moving it to a new day's log when the time changed.

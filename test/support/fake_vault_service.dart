@@ -1,6 +1,7 @@
 import 'package:junk_food_tracker/core/models/app_config.dart';
 import 'package:junk_food_tracker/core/services/vault_service.dart';
 import 'package:junk_food_tracker/core/utils/date_key.dart';
+import 'package:junk_food_tracker/features/body/models/body_entry.dart';
 import 'package:junk_food_tracker/features/food/models/daily_food_log.dart';
 import 'package:junk_food_tracker/features/food/models/food_entry.dart';
 import 'package:junk_food_tracker/features/food/models/food_preset.dart';
@@ -14,6 +15,7 @@ class FakeVaultService extends VaultService {
   AppConfig config = AppConfig.defaults();
   List<FoodPreset> presets = const [];
   final Map<String, DailyFoodLog> logs = {};
+  final Map<String, List<BodyEntry>> bodyLogs = {};
 
   /// Simulates an unreadable vault so UI error states can be exercised.
   bool failReads = false;
@@ -65,6 +67,21 @@ class FakeVaultService extends VaultService {
   Future<void> writeDailyLog(DailyFoodLog log) async {
     _failIfWriting();
     logs[dateKey(log.date)] = log;
+  }
+
+  @override
+  Future<List<BodyEntry>> loadBodyEntriesForMonth(DateTime date) async {
+    _failIfReading();
+    return List.of(bodyLogs[monthKey(date)] ?? const <BodyEntry>[]);
+  }
+
+  @override
+  Future<void> writeBodyEntriesForMonth(
+    DateTime month,
+    List<BodyEntry> entries,
+  ) async {
+    _failIfWriting();
+    bodyLogs[monthKey(month)] = List.of(entries);
   }
 
   @override

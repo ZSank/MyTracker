@@ -5,6 +5,8 @@ import 'package:junk_food_tracker/core/models/app_config.dart';
 import 'package:junk_food_tracker/core/services/vault_access.dart';
 import 'package:junk_food_tracker/core/services/vault_store.dart';
 import 'package:junk_food_tracker/core/utils/date_key.dart';
+import 'package:junk_food_tracker/features/body/models/body_entry.dart';
+import 'package:junk_food_tracker/features/body/models/monthly_body_log.dart';
 import 'package:junk_food_tracker/features/food/models/daily_food_log.dart';
 import 'package:junk_food_tracker/features/food/models/food_entry.dart';
 import 'package:junk_food_tracker/features/food/models/food_preset.dart';
@@ -25,7 +27,9 @@ import 'package:path_provider/path_provider.dart';
 /// └── logs/
 ///     ├── food/
 ///     │   └── YYYY-MM.json
-///     └── workouts/
+///     ├── workouts/
+///     │   └── YYYY-MM.json
+///     └── body/
 ///         └── YYYY-MM.json
 /// ```
 ///
@@ -94,6 +98,11 @@ class VaultService {
     return Directory(p.join(_root, 'logs', 'food'));
   }
 
+  Directory get bodyLogsDirectory {
+    _ensureFilesystemRoot();
+    return Directory(p.join(_root, 'logs', 'body'));
+  }
+
   File monthlyLogFile(DateTime date) {
     _ensureFilesystemRoot();
     return File(p.join(foodLogsDirectory.path, '${monthKey(date)}.json'));
@@ -134,6 +143,7 @@ class VaultService {
     await store.ensureDirectory(const []);
     await store.ensureDirectory(const ['logs', 'food']);
     await store.ensureDirectory(const ['logs', 'workouts']);
+    await store.ensureDirectory(const ['logs', 'body']);
 
     if (!await store.fileExists(const [configFileName])) {
       await writeConfig(AppConfig.defaults());
@@ -311,6 +321,24 @@ class VaultService {
     );
   }
 
+  /// Loads every weigh-in stored in [date]'s month.
+  Future<List<BodyEntry>> loadBodyEntriesForMonth(DateTime date) async {
+    final monthlyLog = await _readMonthlyBodyLog(date);
+    return monthlyLog.entries;
+  }
+
+  /// Replaces the whole body measurement file for [month].
+  Future<void> writeBodyEntriesForMonth(
+    DateTime month,
+    List<BodyEntry> entries,
+  ) {
+    final log = MonthlyBodyLog(month: month, entries: entries);
+    return _enqueueWrite(
+      () =>
+          _writeJson(['logs', 'body', '${monthKey(month)}.json'], log.toJson()),
+    );
+  }
+
   /// Every day that currently has entries, sorted oldest to newest.
   Future<List<DateTime>> listLoggedDates() async {
     final names = await _vaultStore.listFileNames(const ['logs', 'food']);
@@ -402,6 +430,28 @@ class VaultService {
     } on FormatException {
       await _quarantine(segments);
       return MonthlyWorkoutLog.empty(date);
+    }
+  }
+
+  Future<MonthlyBodyLog> _readMonthlyBodyLog(DateTime date) async {
+    final segments = ['logs', 'body', '${monthKey(date)}.json'];
+    final raw = await _vaultStore.readText(segments);
+    if (raw == null) return MonthlyBodyLog.empty(date);
+
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        throw const FormatException(
+          'A monthly body log must contain a JSON object.',
+        );
+      }
+      return MonthlyBodyLog.fromJson(
+        Map<String, dynamic>.from(decoded),
+        month: date,
+      );
+    } on FormatException {
+      await _quarantine(segments);
+      return MonthlyBodyLog.empty(date);
     }
   }
 

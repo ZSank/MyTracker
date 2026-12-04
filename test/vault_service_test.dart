@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:junk_food_tracker/core/models/app_config.dart';
 import 'package:junk_food_tracker/core/services/vault_service.dart';
 import 'package:junk_food_tracker/core/utils/date_key.dart';
+import 'package:junk_food_tracker/features/body/models/body_entry.dart';
 import 'package:junk_food_tracker/features/food/models/daily_food_log.dart';
 import 'package:junk_food_tracker/features/food/models/food_entry.dart';
 import 'package:junk_food_tracker/features/food/models/food_preset.dart';
@@ -34,6 +35,7 @@ void main() {
     expect(await vault.configFile.exists(), isTrue);
     expect(await vault.presetsFile.exists(), isTrue);
     expect(await vault.foodLogsDirectory.exists(), isTrue);
+    expect(await vault.bodyLogsDirectory.exists(), isTrue);
 
     final config = await vault.loadConfig();
     expect(config.vaultVersion, AppConfig.currentVaultVersion);
@@ -136,6 +138,48 @@ void main() {
 
     expect(log.entries, isEmpty);
     expect(await vault.monthlyLogFile(date).exists(), isFalse);
+  });
+
+  test('body logs share one file per month and read back', () async {
+    final firstDate = DateTime(2026, 11, 23, 7);
+    final secondDate = DateTime(2026, 12, 1, 7);
+    final first = BodyEntry(
+      id: 'body-1',
+      timestamp: firstDate,
+      weightKg: 72.4,
+      bodyFatPercent: 18.5,
+      waistCm: 80,
+      note: 'Morning',
+    );
+    final second = BodyEntry(
+      id: 'body-2',
+      timestamp: secondDate,
+      weightKg: 72.0,
+    );
+
+    await vault.writeBodyEntriesForMonth(DateTime(2026, 11), [first]);
+    await vault.writeBodyEntriesForMonth(DateTime(2026, 12), [second]);
+
+    expect(await vault.bodyLogsDirectory.exists(), isTrue);
+    expect(
+      await vault.bodyLogsDirectory
+          .list()
+          .where((entity) => entity is File)
+          .length,
+      2,
+    );
+
+    final loaded = await vault.loadBodyEntriesForMonth(firstDate);
+    expect(loaded, hasLength(1));
+    expect(loaded.single.weightKg, 72.4);
+    expect(loaded.single.bodyFatPercent, 18.5);
+    expect(loaded.single.waistCm, 80);
+    expect(loaded.single.note, 'Morning');
+
+    expect(
+      (await vault.loadBodyEntriesForMonth(secondDate)).single.weightKg,
+      72.0,
+    );
   });
 
   test('lists logged dates and merges ranges for trends', () async {

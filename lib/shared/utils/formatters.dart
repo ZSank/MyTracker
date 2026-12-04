@@ -21,6 +21,22 @@ String formatQuantityWithUnit(num value, String? unit) {
   return '$quantity $label';
 }
 
+/// Weight with one decimal, e.g. "72.4 kg".
+String formatWeightKg(double value) => '${value.toStringAsFixed(1)} kg';
+
+/// Signed weight change, e.g. "+0.6 kg" or "−0.4 kg".
+String formatSignedKg(double value) {
+  if (value.abs() < 0.05) return '0.0 kg';
+  final sign = value > 0 ? '+' : '−';
+  return '$sign${value.abs().toStringAsFixed(1)} kg';
+}
+
+/// Body fat percentage with one decimal, e.g. "18.5%".
+String formatBodyFatPercent(double value) => '${value.toStringAsFixed(1)}%';
+
+/// Length in centimetres, trimming unnecessary decimals.
+String formatCentimeters(double value) => '${formatQuantity(value)} cm';
+
 /// Compact protein label, e.g. "30p". Returns null when protein is unknown.
 String? formatProtein(num? protein) =>
     protein == null ? null : '${formatQuantity(protein)}p';

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:junk_food_tracker/core/state/tracker_state.dart';
+import 'package:junk_food_tracker/features/body/screens/body_screen.dart';
 import 'package:junk_food_tracker/features/food/models/food_entry.dart';
 import 'package:junk_food_tracker/features/food/widgets/add_food_sheet.dart';
 import 'package:junk_food_tracker/features/settings/screens/settings_screen.dart';
@@ -25,6 +26,16 @@ class HomeScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text("Today's Tracker"),
         actions: [
+          IconButton(
+            key: const Key('open-body-button'),
+            tooltip: 'Weight & Body',
+            icon: const Icon(Icons.monitor_weight_rounded),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const BodyScreen()),
+              );
+            },
+          ),
           IconButton(
             key: const Key('open-trends-button'),
             tooltip: 'Trends',
