@@ -7,6 +7,7 @@ import 'package:junk_food_tracker/features/food/models/daily_food_log.dart';
 import 'package:junk_food_tracker/features/food/models/food_entry.dart';
 import 'package:junk_food_tracker/features/food/models/food_preset.dart';
 import 'package:junk_food_tracker/features/food/models/weekly_average.dart';
+import 'package:junk_food_tracker/features/sleep/models/sleep_entry.dart';
 import 'package:junk_food_tracker/features/workout/models/workout_entry.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -34,6 +35,8 @@ class TrackerState extends ChangeNotifier {
   final Set<String> _loadedWorkoutMonths = {};
   final Map<String, List<BodyEntry>> _bodyByMonth = {};
   final Set<String> _loadedBodyMonths = {};
+  final Map<String, List<SleepEntry>> _sleepByMonth = {};
+  final Set<String> _loadedSleepMonths = {};
 
   VaultStatus _status = VaultStatus.initializing;
   AppConfig _config = AppConfig.defaults();
@@ -179,6 +182,52 @@ class TrackerState extends ChangeNotifier {
     }
 
     entries.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    return List.unmodifiable(entries);
+  }
+
+  /// Sleep logs recorded for [date] (the wake-up date), newest first.
+  List<SleepEntry> sleepEntriesForDate(DateTime date) {
+    final entries = _sleepByMonth[monthKey(date)];
+    if (entries == null) return const <SleepEntry>[];
+    return List.unmodifiable(
+      entries.where((entry) => isSameDate(entry.wakeTime, date)),
+    );
+  }
+
+  /// The most recent sleep log among the months loaded so far.
+  SleepEntry? get latestSleepEntry {
+    SleepEntry? latest;
+    for (final entries in _sleepByMonth.values) {
+      for (final entry in entries) {
+        if (latest == null || entry.wakeTime.isAfter(latest.wakeTime)) {
+          latest = entry;
+        }
+      }
+    }
+    return latest;
+  }
+
+  /// Sleep logs whose wake-up date is between [start] and [end] (inclusive),
+  /// oldest first.
+  ///
+  /// Call [ensureSleepRangeLoaded] first; months that are not loaded are
+  /// simply skipped.
+  List<SleepEntry> sleepEntriesInRange(DateTime start, DateTime end) {
+    final first = dateOnly(start);
+    final last = dateOnly(end);
+    if (last.isBefore(first)) return const <SleepEntry>[];
+
+    final entries = <SleepEntry>[];
+    for (final monthEntries in _sleepByMonth.values) {
+      for (final entry in monthEntries) {
+        final day = dateOnly(entry.wakeTime);
+        if (!day.isBefore(first) && !day.isAfter(last)) {
+          entries.add(entry);
+        }
+      }
+    }
+
+    entries.sort((a, b) => a.wakeTime.compareTo(b.wakeTime));
     return List.unmodifiable(entries);
   }
 
@@ -402,12 +451,17 @@ class TrackerState extends ChangeNotifier {
       _loadedWorkoutMonths.clear();
       _bodyByMonth.clear();
       _loadedBodyMonths.clear();
+      _sleepByMonth.clear();
+      _loadedSleepMonths.clear();
       final now = DateTime.now();
       await _loadWorkoutMonth(now);
       await Future.wait([
         _loadBodyMonth(now),
         _loadBodyMonth(DateTime(now.year, now.month - 1)),
         _loadBodyMonth(DateTime(now.year, now.month - 2)),
+        _loadSleepMonth(now),
+        _loadSleepMonth(DateTime(now.year, now.month - 1)),
+        _loadSleepMonth(DateTime(now.year, now.month - 2)),
       ]);
 
       final openedPath = _vault.rootPath!;
@@ -776,6 +830,113 @@ class TrackerState extends ChangeNotifier {
 
     _loadedBodyMonths.add(key);
     return _bodyByMonth[key]!;
+  }
+
+  /// Loads every month touched by [start]..[end] into the sleep cache.
+  Future<void> ensureSleepRangeLoaded(DateTime start, DateTime end) async {
+    final first = dateOnly(start);
+    final last = dateOnly(end);
+    if (last.isBefore(first)) return;
+
+    var month = monthOnly(first);
+    final lastMonth = monthOnly(last);
+    final loads = <Future<List<SleepEntry>>>[];
+    while (!month.isAfter(lastMonth)) {
+      loads.add(_loadSleepMonth(month));
+      month = DateTime(month.year, month.month + 1);
+    }
+
+    await Future.wait(loads);
+    _notify();
+  }
+
+  /// Loads the month containing [date] into the sleep cache.
+  Future<void> ensureSleepLoaded(DateTime date) async {
+    await _loadSleepMonth(date);
+    _notify();
+  }
+
+  /// Adds a new night or replaces the log for the same wake-up date.
+  ///
+  /// Only one night is kept per wake-up day: saving a second log for the same
+  /// morning replaces the earlier one, even when the id differs.
+  ///
+  /// Pass the entry being edited as [previous] so changing its date also
+  /// removes the old copy, including when the move crosses a month boundary.
+  Future<void> saveSleepEntry(SleepEntry entry, {SleepEntry? previous}) async {
+    final month = monthOnly(entry.wakeTime);
+    final key = monthKey(month);
+
+    if (previous != null) {
+      final previousMonth = monthOnly(previous.wakeTime);
+      if (monthKey(previousMonth) != key) {
+        await _loadSleepMonth(previousMonth);
+        final previousKey = monthKey(previousMonth);
+        final current = _sleepByMonth[previousKey] ?? const <SleepEntry>[];
+        final remaining = current
+            .where((existing) => existing.id != previous.id)
+            .toList();
+        if (remaining.length != current.length) {
+          _sleepByMonth[previousKey] = List.unmodifiable(remaining);
+          _notify();
+          await _persist(
+            () => _vault.writeSleepEntriesForMonth(previousMonth, remaining),
+          );
+        }
+      }
+    }
+
+    await _loadSleepMonth(month);
+
+    final dayKey = dateKey(entry.wakeTime);
+    final updated = [
+      ...?_sleepByMonth[key]?.where(
+        (existing) =>
+            existing.id != entry.id &&
+            existing.id != previous?.id &&
+            dateKey(existing.wakeTime) != dayKey,
+      ),
+      entry,
+    ]..sort((a, b) => b.wakeTime.compareTo(a.wakeTime));
+
+    _sleepByMonth[key] = List.unmodifiable(updated);
+    _notify();
+    await _persist(() => _vault.writeSleepEntriesForMonth(month, updated));
+  }
+
+  Future<void> deleteSleepEntry(SleepEntry entry) async {
+    final month = monthOnly(entry.wakeTime);
+    final key = monthKey(month);
+    await _loadSleepMonth(month);
+
+    final current = _sleepByMonth[key] ?? const <SleepEntry>[];
+    final remaining = current
+        .where((existing) => existing.id != entry.id)
+        .toList();
+    if (remaining.length == current.length) return;
+
+    _sleepByMonth[key] = List.unmodifiable(remaining);
+    _notify();
+    await _persist(() => _vault.writeSleepEntriesForMonth(month, remaining));
+  }
+
+  Future<List<SleepEntry>> _loadSleepMonth(DateTime date) async {
+    final key = monthKey(date);
+    if (_loadedSleepMonths.contains(key)) {
+      return _sleepByMonth[key] ?? const <SleepEntry>[];
+    }
+
+    try {
+      final entries = await _vault.loadSleepEntriesForMonth(date);
+      _sleepByMonth[key] = List.unmodifiable(entries);
+    } on StateError {
+      // Lightweight in-memory vault services may not expose sleep storage.
+      // Treat those as having no sleep logs instead of failing the vault.
+      _sleepByMonth[key] = const <SleepEntry>[];
+    }
+
+    _loadedSleepMonths.add(key);
+    return _sleepByMonth[key]!;
   }
 
   /// Replaces an entry, moving it to a new day's log when the time changed.

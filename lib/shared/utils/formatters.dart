@@ -37,6 +37,41 @@ String formatBodyFatPercent(double value) => '${value.toStringAsFixed(1)}%';
 /// Length in centimetres, trimming unnecessary decimals.
 String formatCentimeters(double value) => '${formatQuantity(value)} cm';
 
+const int _minutesPerDay = 24 * 60;
+
+/// A sleep duration in whole minutes, e.g. "7h 42m", "42m" or "8h".
+String formatSleepMinutes(num minutes) {
+  final total = minutes.round();
+  final hours = total ~/ 60;
+  final remainder = total % 60;
+  if (hours == 0) return '${remainder}m';
+  if (remainder == 0) return '${hours}h';
+  return '${hours}h ${remainder}m';
+}
+
+/// A sleep duration, e.g. "7h 42m".
+String formatSleepDuration(Duration duration) =>
+    formatSleepMinutes(duration.inMinutes);
+
+/// Clock time in the user's locale, e.g. "11:10 PM".
+String formatClockTime(DateTime value) => _timeFormat.format(value.toLocal());
+
+/// A clock time from minutes after midnight, e.g. "11:10 PM".
+String formatClockTimeMinutes(num minutes) {
+  final normalized = minutes.round() % _minutesPerDay;
+  return _timeFormat.format(
+    DateTime(2000, 1, 1, normalized ~/ 60, normalized % 60),
+  );
+}
+
+/// A signed number of minutes, e.g. "+18m" or "−12m".
+String formatSignedMinutes(num minutes) {
+  final rounded = minutes.round();
+  if (rounded == 0) return '0m';
+  final sign = rounded > 0 ? '+' : '−';
+  return '$sign${rounded.abs()}m';
+}
+
 /// Compact protein label, e.g. "30p". Returns null when protein is unknown.
 String? formatProtein(num? protein) =>
     protein == null ? null : '${formatQuantity(protein)}p';

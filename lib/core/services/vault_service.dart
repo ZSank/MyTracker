@@ -11,6 +11,8 @@ import 'package:junk_food_tracker/features/food/models/daily_food_log.dart';
 import 'package:junk_food_tracker/features/food/models/food_entry.dart';
 import 'package:junk_food_tracker/features/food/models/food_preset.dart';
 import 'package:junk_food_tracker/features/food/models/monthly_food_log.dart';
+import 'package:junk_food_tracker/features/sleep/models/monthly_sleep_log.dart';
+import 'package:junk_food_tracker/features/sleep/models/sleep_entry.dart';
 import 'package:junk_food_tracker/features/workout/models/monthly_workout_log.dart';
 import 'package:junk_food_tracker/features/workout/models/workout_entry.dart';
 import 'package:path/path.dart' as p;
@@ -29,7 +31,9 @@ import 'package:path_provider/path_provider.dart';
 ///     │   └── YYYY-MM.json
 ///     ├── workouts/
 ///     │   └── YYYY-MM.json
-///     └── body/
+///     ├── body/
+///     │   └── YYYY-MM.json
+///     └── sleep/
 ///         └── YYYY-MM.json
 /// ```
 ///
@@ -103,6 +107,11 @@ class VaultService {
     return Directory(p.join(_root, 'logs', 'body'));
   }
 
+  Directory get sleepLogsDirectory {
+    _ensureFilesystemRoot();
+    return Directory(p.join(_root, 'logs', 'sleep'));
+  }
+
   File monthlyLogFile(DateTime date) {
     _ensureFilesystemRoot();
     return File(p.join(foodLogsDirectory.path, '${monthKey(date)}.json'));
@@ -144,6 +153,7 @@ class VaultService {
     await store.ensureDirectory(const ['logs', 'food']);
     await store.ensureDirectory(const ['logs', 'workouts']);
     await store.ensureDirectory(const ['logs', 'body']);
+    await store.ensureDirectory(const ['logs', 'sleep']);
 
     if (!await store.fileExists(const [configFileName])) {
       await writeConfig(AppConfig.defaults());
@@ -339,6 +349,27 @@ class VaultService {
     );
   }
 
+  /// Loads every night stored in [date]'s month.
+  Future<List<SleepEntry>> loadSleepEntriesForMonth(DateTime date) async {
+    final monthlyLog = await _readMonthlySleepLog(date);
+    return monthlyLog.entries;
+  }
+
+  /// Replaces the whole sleep file for [month].
+  Future<void> writeSleepEntriesForMonth(
+    DateTime month,
+    List<SleepEntry> entries,
+  ) {
+    final log = MonthlySleepLog(month: month, entries: entries);
+    return _enqueueWrite(
+      () => _writeJson([
+        'logs',
+        'sleep',
+        '${monthKey(month)}.json',
+      ], log.toJson()),
+    );
+  }
+
   /// Every day that currently has entries, sorted oldest to newest.
   Future<List<DateTime>> listLoggedDates() async {
     final names = await _vaultStore.listFileNames(const ['logs', 'food']);
@@ -452,6 +483,28 @@ class VaultService {
     } on FormatException {
       await _quarantine(segments);
       return MonthlyBodyLog.empty(date);
+    }
+  }
+
+  Future<MonthlySleepLog> _readMonthlySleepLog(DateTime date) async {
+    final segments = ['logs', 'sleep', '${monthKey(date)}.json'];
+    final raw = await _vaultStore.readText(segments);
+    if (raw == null) return MonthlySleepLog.empty(date);
+
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        throw const FormatException(
+          'A monthly sleep log must contain a JSON object.',
+        );
+      }
+      return MonthlySleepLog.fromJson(
+        Map<String, dynamic>.from(decoded),
+        month: date,
+      );
+    } on FormatException {
+      await _quarantine(segments);
+      return MonthlySleepLog.empty(date);
     }
   }
 

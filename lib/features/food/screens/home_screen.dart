@@ -6,6 +6,7 @@ import 'package:junk_food_tracker/features/body/screens/body_screen.dart';
 import 'package:junk_food_tracker/features/food/models/food_entry.dart';
 import 'package:junk_food_tracker/features/food/widgets/add_food_sheet.dart';
 import 'package:junk_food_tracker/features/settings/screens/settings_screen.dart';
+import 'package:junk_food_tracker/features/sleep/screens/sleep_screen.dart';
 import 'package:junk_food_tracker/features/trends/screens/trends_screen.dart';
 import 'package:junk_food_tracker/features/workout/widgets/extra_workout_sheet.dart';
 import 'package:junk_food_tracker/features/workout/widgets/extra_workouts_sheet.dart';
@@ -26,6 +27,16 @@ class HomeScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text("Today's Tracker"),
         actions: [
+          IconButton(
+            key: const Key('open-sleep-button'),
+            tooltip: 'Sleep',
+            icon: const Icon(Icons.bedtime_rounded),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const SleepScreen()),
+              );
+            },
+          ),
           IconButton(
             key: const Key('open-body-button'),
             tooltip: 'Weight & Body',

@@ -93,3 +93,26 @@ A meal built from several foods becomes one row per food, using that food's own 
 
 Weight is always in kilograms and measurements in centimetres. Optional fields are omitted when they were not recorded, and at most one weigh-in is kept per calendar day.
 
+# Sleep JSON Export
+
+**Export JSON** on the Sleep screen copies the nights inside the selected range, oldest first.
+
+```json
+{
+  "exportedAt": "2026-12-04T09:15:00.000Z",
+  "rangeNights": 7,
+  "entries": [
+    {
+      "id": "6a1f...",
+      "bedtime": "2026-12-03T23:10:00.000Z",
+      "wakeTime": "2026-12-04T06:52:00.000Z",
+      "quality": 4,
+      "note": "Woke once"
+    }
+  ]
+}
+```
+
+A night belongs to the wake-up date, so a 2 a.m. bedtime is still exported with the morning it ended. Duration is not stored; it is computed from the two timestamps. Optional fields are omitted when they were not recorded, and at most one night is kept per wake-up date.
+
+

@@ -9,6 +9,7 @@ import 'package:junk_food_tracker/features/body/models/body_entry.dart';
 import 'package:junk_food_tracker/features/food/models/daily_food_log.dart';
 import 'package:junk_food_tracker/features/food/models/food_entry.dart';
 import 'package:junk_food_tracker/features/food/models/food_preset.dart';
+import 'package:junk_food_tracker/features/sleep/models/sleep_entry.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -36,6 +37,7 @@ void main() {
     expect(await vault.presetsFile.exists(), isTrue);
     expect(await vault.foodLogsDirectory.exists(), isTrue);
     expect(await vault.bodyLogsDirectory.exists(), isTrue);
+    expect(await vault.sleepLogsDirectory.exists(), isTrue);
 
     final config = await vault.loadConfig();
     expect(config.vaultVersion, AppConfig.currentVaultVersion);
@@ -180,6 +182,36 @@ void main() {
       (await vault.loadBodyEntriesForMonth(secondDate)).single.weightKg,
       72.0,
     );
+  });
+
+  test('sleep logs share one file per month and read back', () async {
+    final firstNight = SleepEntry(
+      id: 'sleep-1',
+      bedtime: DateTime(2026, 11, 30, 23, 10),
+      wakeTime: DateTime(2026, 12, 1, 6, 52),
+      quality: 4,
+      note: 'Woke once',
+    );
+    final secondNight = SleepEntry(
+      id: 'sleep-2',
+      bedtime: DateTime(2026, 12, 1, 23),
+      wakeTime: DateTime(2026, 12, 2, 7),
+    );
+
+    await vault.writeSleepEntriesForMonth(DateTime(2026, 12), [
+      firstNight,
+      secondNight,
+    ]);
+
+    expect(await vault.sleepLogsDirectory.exists(), isTrue);
+    final loaded = await vault.loadSleepEntriesForMonth(firstNight.wakeTime);
+
+    expect(loaded, hasLength(2));
+    expect(loaded.first.id, 'sleep-2');
+    expect(loaded.last.quality, 4);
+    expect(loaded.last.note, 'Woke once');
+    expect(loaded.last.duration, const Duration(hours: 7, minutes: 42));
+    expect(loaded.last.bedtime.toUtc(), firstNight.bedtime.toUtc());
   });
 
   test('lists logged dates and merges ranges for trends', () async {

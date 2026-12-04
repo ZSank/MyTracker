@@ -5,6 +5,7 @@ import 'package:junk_food_tracker/features/body/models/body_entry.dart';
 import 'package:junk_food_tracker/features/food/models/daily_food_log.dart';
 import 'package:junk_food_tracker/features/food/models/food_entry.dart';
 import 'package:junk_food_tracker/features/food/models/food_preset.dart';
+import 'package:junk_food_tracker/features/sleep/models/sleep_entry.dart';
 
 /// In-memory [VaultService] used by widget tests.
 ///
@@ -16,6 +17,7 @@ class FakeVaultService extends VaultService {
   List<FoodPreset> presets = const [];
   final Map<String, DailyFoodLog> logs = {};
   final Map<String, List<BodyEntry>> bodyLogs = {};
+  final Map<String, List<SleepEntry>> sleepLogs = {};
 
   /// Simulates an unreadable vault so UI error states can be exercised.
   bool failReads = false;
@@ -82,6 +84,21 @@ class FakeVaultService extends VaultService {
   ) async {
     _failIfWriting();
     bodyLogs[monthKey(month)] = List.of(entries);
+  }
+
+  @override
+  Future<List<SleepEntry>> loadSleepEntriesForMonth(DateTime date) async {
+    _failIfReading();
+    return List.of(sleepLogs[monthKey(date)] ?? const <SleepEntry>[]);
+  }
+
+  @override
+  Future<void> writeSleepEntriesForMonth(
+    DateTime month,
+    List<SleepEntry> entries,
+  ) async {
+    _failIfWriting();
+    sleepLogs[monthKey(month)] = List.of(entries);
   }
 
   @override
