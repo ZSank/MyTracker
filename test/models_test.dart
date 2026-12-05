@@ -13,6 +13,7 @@ void main() {
       expect(config.vaultVersion, AppConfig.currentVaultVersion);
       expect(config.dailyCalorieGoal, 2200);
       expect(config.enabledModules, ['food']);
+      expect(config.sleepLogReminderEnabled, isTrue);
       expect(config.foodCategories, contains('Healthy'));
       expect(config.junkFoodCategories, ['Junk', 'Fast Food', 'Sweets']);
       expect(config.isJunkCategory('Junk'), isTrue);
@@ -50,6 +51,24 @@ void main() {
       expect(config.junkFoodCategories, defaults.junkFoodCategories);
       expect(config.foodCategories, defaults.foodCategories);
       expect(config.enabledModules, defaults.enabledModules);
+      expect(config.sleepLogReminderEnabled, defaults.sleepLogReminderEnabled);
+    });
+
+    test('fromJson keeps an explicitly disabled sleep flag', () {
+      final config = AppConfig.fromJson({
+        'enabledModules': ['food'],
+        'sleepLogReminderEnabled': false,
+      });
+
+      expect(config.sleepLogReminderEnabled, isFalse);
+    });
+
+    test('fromJson defaults a missing sleep flag to enabled', () {
+      final config = AppConfig.fromJson({
+        'enabledModules': ['food'],
+      });
+
+      expect(config.sleepLogReminderEnabled, isTrue);
     });
 
     test('copyWith replaces only the supplied fields', () {
@@ -73,6 +92,7 @@ void main() {
         junkFoodCategories: const ['Desserts'],
         foodCategories: const ['Salad', 'Desserts'],
         enabledModules: const ['food', 'running'],
+        sleepLogReminderEnabled: false,
       );
 
       final restored = AppConfig.fromJson(original.toJson());
@@ -82,6 +102,7 @@ void main() {
       expect(restored.junkFoodCategories, ['Desserts']);
       expect(restored.foodCategories, ['Salad', 'Desserts']);
       expect(restored.enabledModules, ['food', 'running']);
+      expect(restored.sleepLogReminderEnabled, isFalse);
     });
   });
 

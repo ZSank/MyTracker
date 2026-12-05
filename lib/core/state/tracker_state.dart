@@ -517,6 +517,12 @@ class TrackerState extends ChangeNotifier {
     );
   }
 
+  /// Shows or hides the home-screen flag that prompts for a missing sleep log.
+  Future<void> setSleepLogReminderEnabled(bool enabled) async {
+    if (enabled == _config.sleepLogReminderEnabled) return;
+    await updateConfig(_config.copyWith(sleepLogReminderEnabled: enabled));
+  }
+
   Future<void> setMealReminderEnabled(
     MealReminderType type,
     bool enabled,

@@ -7,6 +7,7 @@ import 'package:junk_food_tracker/features/food/models/food_entry.dart';
 import 'package:junk_food_tracker/features/food/widgets/add_food_sheet.dart';
 import 'package:junk_food_tracker/features/settings/screens/settings_screen.dart';
 import 'package:junk_food_tracker/features/sleep/screens/sleep_screen.dart';
+import 'package:junk_food_tracker/features/sleep/widgets/sleep_entry_sheet.dart';
 import 'package:junk_food_tracker/features/trends/screens/trends_screen.dart';
 import 'package:junk_food_tracker/features/workout/widgets/extra_workout_sheet.dart';
 import 'package:junk_food_tracker/features/workout/widgets/extra_workouts_sheet.dart';
@@ -72,6 +73,11 @@ class HomeScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          if (state.config.sleepLogReminderEnabled &&
+              state.sleepEntriesForDate(DateTime.now()).isEmpty) ...[
+            const _SleepLogFlag(),
+            const SizedBox(height: 12),
+          ],
           _SummaryCard(state: state),
           const SizedBox(height: 16),
           FilledButton.icon(
@@ -122,6 +128,60 @@ class HomeScreen extends StatelessWidget {
           else
             for (final entry in entries) _EntryCard(entry: entry),
         ],
+      ),
+    );
+  }
+}
+
+class _SleepLogFlag extends StatelessWidget {
+  const _SleepLogFlag();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return Card(
+      key: const Key('sleep-log-flag'),
+      clipBehavior: Clip.antiAlias,
+      color: colors.secondaryContainer,
+      child: InkWell(
+        onTap: () => showSleepEntrySheet(context),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              Icon(Icons.bedtime_rounded, color: colors.onSecondaryContainer),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Log today's sleep",
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: colors.onSecondaryContainer,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      "You haven't logged last night yet.",
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSecondaryContainer.withValues(
+                          alpha: 0.8,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: colors.onSecondaryContainer,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

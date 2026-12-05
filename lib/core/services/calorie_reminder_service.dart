@@ -1,35 +1,173 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:junk_food_tracker/core/models/app_config.dart';
 import 'package:junk_food_tracker/core/state/tracker_state.dart';
 import 'package:junk_food_tracker/core/utils/date_key.dart';
 import 'package:junk_food_tracker/shared/utils/formatters.dart';
+import 'package:flutter/services.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
-/// Schedules the daily calorie summary notification.
+/// Platform-facing notification client abstracted for unit testing.
+@visibleForTesting
+abstract class ReminderNotificationClient {
+  Future<void> initialize(String defaultIcon);
+
+  Future<void> createChannel({
+    required String id,
+    required String name,
+    required String description,
+    required Importance importance,
+  });
+
+  Future<bool?> areNotificationsEnabled();
+
+  Future<bool?> requestNotificationsPermission();
+
+  Future<bool?> canScheduleExactNotifications();
+
+  Future<bool?> requestExactAlarmsPermission();
+
+  Future<void> cancelAllPendingNotifications();
+
+  Future<void> zonedSchedule({
+    required int id,
+    required String title,
+    required String body,
+    required tz.TZDateTime scheduledDate,
+    required NotificationDetails notificationDetails,
+    required AndroidScheduleMode androidScheduleMode,
+    DateTimeComponents? matchDateTimeComponents,
+    String? payload,
+  });
+}
+
+class _FlutterLocalNotificationsClient implements ReminderNotificationClient {
+  final FlutterLocalNotificationsPlugin _plugin =
+      FlutterLocalNotificationsPlugin();
+
+  AndroidFlutterLocalNotificationsPlugin? get _android => _plugin
+      .resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin
+      >();
+
+  @override
+  Future<void> initialize(String defaultIcon) async {
+    await _plugin.initialize(
+      settings: InitializationSettings(
+        android: AndroidInitializationSettings(defaultIcon),
+      ),
+    );
+  }
+
+  @override
+  Future<void> createChannel({
+    required String id,
+    required String name,
+    required String description,
+    required Importance importance,
+  }) async {
+    await _android?.createNotificationChannel(
+      AndroidNotificationChannel(
+        id,
+        name,
+        description: description,
+        importance: importance,
+      ),
+    );
+  }
+
+  @override
+  Future<bool?> areNotificationsEnabled() async {
+    return _android?.areNotificationsEnabled();
+  }
+
+  @override
+  Future<bool?> requestNotificationsPermission() async {
+    return _android?.requestNotificationsPermission();
+  }
+
+  @override
+  Future<bool?> canScheduleExactNotifications() async {
+    return _android?.canScheduleExactNotifications();
+  }
+
+  @override
+  Future<bool?> requestExactAlarmsPermission() async {
+    return _android?.requestExactAlarmsPermission();
+  }
+
+  @override
+  Future<void> cancelAllPendingNotifications() {
+    return _plugin.cancelAllPendingNotifications();
+  }
+
+  @override
+  Future<void> zonedSchedule({
+    required int id,
+    required String title,
+    required String body,
+    required tz.TZDateTime scheduledDate,
+    required NotificationDetails notificationDetails,
+    required AndroidScheduleMode androidScheduleMode,
+    DateTimeComponents? matchDateTimeComponents,
+    String? payload,
+  }) {
+    return _plugin.zonedSchedule(
+      id: id,
+      title: title,
+      body: body,
+      scheduledDate: scheduledDate,
+      notificationDetails: notificationDetails,
+      androidScheduleMode: androidScheduleMode,
+      matchDateTimeComponents: matchDateTimeComponents,
+      payload: payload,
+    );
+  }
+}
+
+/// Schedules the daily calorie summary and meal reminder notifications.
 ///
-/// Flutter's local notifications cannot run app code at fire time, so the
-/// service schedules one notification per day for the next week and refreshes
-/// them whenever the tracker state changes. The body therefore always reflects
-/// the latest total known to the app.
-class CalorieReminderService {
-  CalorieReminderService._();
+/// Flutter's local notifications cannot run app code at fire time, so the daily
+/// calorie summary schedules one notification per day for [_daysAhead] days and
+/// refreshes whenever tracker state changes. Meal reminders have static text and
+/// repeat daily via [DateTimeComponents.time].
+class CalorieReminderService with WidgetsBindingObserver {
+  CalorieReminderService._()
+    : _client = _FlutterLocalNotificationsClient(),
+      _getLocalTimezone = _defaultGetLocalTimezone,
+      _isAndroidOverride = null,
+      _now = DateTime.now,
+      _observeLifecycle = true;
+
+  /// Creates an isolated instance with fake dependencies for unit tests.
+  @visibleForTesting
+  CalorieReminderService.forTesting({
+    required this._client,
+    Future<String> Function()? getLocalTimezone,
+    bool isAndroid = true,
+    DateTime Function()? now,
+    this._observeLifecycle = false,
+  }) : _getLocalTimezone = getLocalTimezone ?? _defaultGetLocalTimezone,
+       _isAndroidOverride = isAndroid,
+       _now = now ?? DateTime.now;
 
   static final CalorieReminderService instance = CalorieReminderService._();
 
   static const int _dailyNotificationBase = 7300;
-  static const int _breakfastNotificationBase = 7400;
-  static const int _lunchNotificationBase = 7500;
-  static const int _dinnerNotificationBase = 7600;
+  static const int _breakfastNotificationId = 7400;
+  static const int _lunchNotificationId = 7500;
+  static const int _dinnerNotificationId = 7600;
 
-  /// Rebuilds the schedule for this many days, including today.
+  /// Rebuilds the daily calorie summary schedule for this many days,
+  /// including today.
   static const int _daysAhead = 30;
+
+  static const String _defaultIcon = 'ic_stat_calorie';
 
   static const String _channelId = 'daily_calorie_summary';
   static const String _channelName = 'Daily calorie summary';
@@ -46,6 +184,7 @@ class CalorieReminderService {
       _channelId,
       _channelName,
       channelDescription: _channelDescription,
+      icon: _defaultIcon,
       importance: Importance.defaultImportance,
       priority: Priority.defaultPriority,
       category: AndroidNotificationCategory.reminder,
@@ -57,6 +196,7 @@ class CalorieReminderService {
       _mealChannelId,
       _mealChannelName,
       channelDescription: _mealChannelDescription,
+      icon: _defaultIcon,
       importance: Importance.defaultImportance,
       priority: Priority.defaultPriority,
       category: AndroidNotificationCategory.reminder,
@@ -67,22 +207,34 @@ class CalorieReminderService {
     'stride_tracker/settings',
   );
 
-  final FlutterLocalNotificationsPlugin _plugin =
-      FlutterLocalNotificationsPlugin();
+  final ReminderNotificationClient _client;
+  final Future<String> Function() _getLocalTimezone;
+  final bool? _isAndroidOverride;
+  final DateTime Function() _now;
+  final bool _observeLifecycle;
 
   bool _initialized = false;
+  bool _lifecycleObserved = false;
+  bool _exactAlarmPrompted = false;
   Future<void>? _initializing;
   bool _syncing = false;
   bool _resyncRequested = false;
   String? _lastSignature;
   TrackerState? _state;
 
-  /// Prepares the notification plugin, channel, and local timezone.
+  bool get _isAndroid => _isAndroidOverride ?? Platform.isAndroid;
+
+  static Future<String> _defaultGetLocalTimezone() async {
+    final info = await FlutterTimezone.getLocalTimezone();
+    return info.identifier;
+  }
+
+  /// Prepares the notification plugin, channels, and local timezone.
   ///
   /// Safe to call more than once. No-op on non-Android hosts so widget tests
   /// can pump the app without platform channels.
   Future<void> initialize() {
-    if (_initialized || !Platform.isAndroid) return Future<void>.value();
+    if (_initialized || !_isAndroid) return Future<void>.value();
     return _initializing ??= _initializeOnce();
   }
 
@@ -91,84 +243,161 @@ class CalorieReminderService {
       timezone_data.initializeTimeZones();
       tz.setLocalLocation(await _resolveLocalLocation());
 
-      const initializationSettings = InitializationSettings(
-        android: AndroidInitializationSettings('ic_stat_calorie'),
+      await _client.initialize(_defaultIcon);
+      await _createChannelSafely(
+        id: _channelId,
+        name: _channelName,
+        description: _channelDescription,
       );
-      await _plugin.initialize(settings: initializationSettings);
+      await _createChannelSafely(
+        id: _mealChannelId,
+        name: _mealChannelName,
+        description: _mealChannelDescription,
+      );
 
-      final android = _plugin
-          .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin
-          >();
-      try {
-        await android?.createNotificationChannel(
-          const AndroidNotificationChannel(
-            _channelId,
-            _channelName,
-            description: _channelDescription,
-            importance: Importance.defaultImportance,
-          ),
-        );
-      } catch (error) {
-        // The channel is also created when the first notification is
-        // scheduled, so this must not block reminders or permission prompts.
-        debugPrint('Could not create the calorie reminder channel: $error');
-      }
-
-      try {
-        await android?.createNotificationChannel(
-          const AndroidNotificationChannel(
-            _mealChannelId,
-            _mealChannelName,
-            description: _mealChannelDescription,
-            importance: Importance.defaultImportance,
-          ),
-        );
-      } catch (error) {
-        debugPrint('Could not create the meal reminder channel: $error');
+      if (_observeLifecycle && !_lifecycleObserved) {
+        WidgetsBinding.instance.addObserver(this);
+        _lifecycleObserved = true;
       }
 
       _initialized = true;
       _handleStateChanged();
     } catch (error) {
-      debugPrint('Could not initialize daily calorie reminders: $error');
+      debugPrint('Could not initialize calorie reminders: $error');
     } finally {
       _initializing = null;
+    }
+  }
+
+  Future<void> _createChannelSafely({
+    required String id,
+    required String name,
+    required String description,
+  }) async {
+    try {
+      await _client.createChannel(
+        id: id,
+        name: name,
+        description: description,
+        importance: Importance.defaultImportance,
+      );
+    } catch (error) {
+      // The channel is also created when the first notification is scheduled,
+      // so channel creation errors must not block reminders or permission UI.
+      debugPrint('Could not create notification channel $id: $error');
     }
   }
 
   /// Resolves the device's timezone, falling back to its current UTC offset.
   ///
   /// Some devices report a fixed offset such as `GMT+05:30` instead of an IANA
-  /// name, which the timezone database cannot look up. The fallback keeps
-  /// reminder scheduling (and the permission prompt) working there.
+  /// name. Using an ISO offset identifier like `+05:30` or `UTC` keeps both
+  /// Dart `timezone` lookups and Android `java.time.ZoneId.of` working.
   Future<tz.Location> _resolveLocalLocation() async {
     try {
-      final localTimezone = await FlutterTimezone.getLocalTimezone();
-      return tz.getLocation(localTimezone.identifier);
+      final identifier = await _getLocalTimezone();
+      return _locationFromIdentifier(identifier);
     } catch (error) {
       debugPrint(
         'Could not resolve the local timezone, using the device offset: $error',
       );
-      final now = DateTime.now();
-      return tz.Location('device', const [], const [], [
-        tz.TimeZone(
-          now.timeZoneOffset,
-          isDst: false,
-          abbreviation: now.timeZoneName,
-        ),
-      ]);
+      final now = _now();
+      return _locationForOffset(now.timeZoneOffset, now.timeZoneName);
     }
+  }
+
+  tz.Location _locationFromIdentifier(String identifier) {
+    try {
+      return tz.getLocation(identifier);
+    } catch (_) {
+      final parsedOffset = _tryParseOffsetIdentifier(identifier);
+      if (parsedOffset != null) {
+        return _locationForOffset(parsedOffset, identifier);
+      }
+      rethrow;
+    }
+  }
+
+  static Duration? _tryParseOffsetIdentifier(String identifier) {
+    final trimmed = identifier.trim();
+    if (trimmed == 'Z' || trimmed == 'UTC' || trimmed == 'GMT') {
+      return Duration.zero;
+    }
+
+    final match = RegExp(
+      r'^(?:GMT|UTC)?([+-])(\d{1,2})(?::?(\d{2}))?(?::?(\d{2}))?$',
+    ).firstMatch(trimmed);
+    if (match == null) return null;
+
+    final sign = match.group(1) == '-' ? -1 : 1;
+    final hours = int.parse(match.group(2)!);
+    final minutes = int.parse(match.group(3) ?? '0');
+    final seconds = int.parse(match.group(4) ?? '0');
+    if (hours > 18 || minutes >= 60 || seconds >= 60) return null;
+
+    return Duration(
+      hours: sign * hours,
+      minutes: sign * minutes,
+      seconds: sign * seconds,
+    );
+  }
+
+  tz.Location _locationForOffset(Duration offset, String abbreviation) {
+    if (offset == Duration.zero) {
+      return tz.UTC;
+    }
+    final zoneId = _formatOffsetZoneId(offset);
+    return tz.Location(zoneId, const [], const [], [
+      tz.TimeZone(offset, isDst: false, abbreviation: abbreviation),
+    ]);
+  }
+
+  static String _formatOffsetZoneId(Duration offset) {
+    final sign = offset.isNegative ? '-' : '+';
+    final totalSeconds = offset.inSeconds.abs();
+    final hours = totalSeconds ~/ 3600;
+    final minutes = (totalSeconds % 3600) ~/ 60;
+    final seconds = totalSeconds % 60;
+    final hh = hours.toString().padLeft(2, '0');
+    final mm = minutes.toString().padLeft(2, '0');
+    if (seconds == 0) return '$sign$hh:$mm';
+    final ss = seconds.toString().padLeft(2, '0');
+    return '$sign$hh:$mm:$ss';
   }
 
   /// Opens this app's notification settings so a denied permission can be
   /// re-enabled even when Android no longer shows the system prompt.
   Future<void> openNotificationSettings() async {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     try {
       await _settingsChannel.invokeMethod<void>('openNotificationSettings');
     } catch (error) {
       debugPrint('Could not open notification settings: $error');
+    }
+  }
+
+  /// Whether Android allows exact alarm timing for scheduled reminders.
+  Future<bool> canScheduleExactAlarms() async {
+    if (!_isAndroid) return true;
+    await initialize();
+    return _canScheduleExactAlarms();
+  }
+
+  /// Prompts the user to grant exact alarm access on Android 14+.
+  Future<bool> requestExactAlarmsPermission() async {
+    if (!_isAndroid) return true;
+    await initialize();
+    try {
+      final granted = await _client.requestExactAlarmsPermission();
+      final allowed = granted ?? await _canScheduleExactAlarms();
+      final state = _state;
+      if (state != null && state.isReady) {
+        await syncNow(state);
+      }
+      return allowed;
+    } catch (error) {
+      debugPrint('Could not request exact alarm permission: $error');
+      return _canScheduleExactAlarms();
     }
   }
 
@@ -181,54 +410,54 @@ class CalorieReminderService {
     _handleStateChanged();
   }
 
-  /// Asks for the Android 13+ notification permission.
+  /// Asks for the Android 13+ notification permission, and prompts once per
+  /// session for Android 14+ exact alarm permission when not yet granted.
   ///
-  /// Returns `true` when notifications can be shown. Scheduling setup is not a
-  /// prerequisite: the permission prompt can still be shown when the plugin
-  /// initialization had trouble, so a scheduling failure never makes the
-  /// toggle claim notifications are blocked.
+  /// Returns `true` when notifications can be shown (even if exact alarms are
+  /// declined, since reminders fall back to inexact alarms).
   Future<bool> requestPermission() async {
-    if (!Platform.isAndroid) return true;
+    if (!_isAndroid) return true;
 
     await initialize();
 
-    final android = _plugin
-        .resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin
-        >();
-    if (android == null) return true;
-
+    bool notificationsAllowed;
     try {
-      // Already allowed (including Android 12 and older) means no prompt is
-      // needed and reminders can be scheduled right away.
-      final alreadyEnabled = await android.areNotificationsEnabled();
-      if (alreadyEnabled == true) return true;
-
-      final granted = await android.requestNotificationsPermission();
-      if (granted == true) return true;
-
-      // A null result means the platform could not answer. Trust the
-      // app-level notification setting instead of reporting a block.
-      if (granted == null) {
-        return await android.areNotificationsEnabled() ?? true;
+      final alreadyEnabled = await _client.areNotificationsEnabled();
+      if (alreadyEnabled == true) {
+        notificationsAllowed = true;
+      } else {
+        final granted = await _client.requestNotificationsPermission();
+        if (granted == true) {
+          notificationsAllowed = true;
+        } else {
+          // A null result means the platform could not answer; trust the
+          // app-level setting instead of wrongly reporting a block.
+          notificationsAllowed =
+              await _client.areNotificationsEnabled() ?? (granted == null);
+        }
       }
-
-      // The user may have denied the system prompt; only report blocked when
-      // notifications are actually disabled for the app.
-      return await android.areNotificationsEnabled() ?? false;
     } catch (error) {
       debugPrint('Could not request notification permission: $error');
       try {
-        return await android.areNotificationsEnabled() ?? false;
+        notificationsAllowed = await _client.areNotificationsEnabled() ?? false;
       } catch (_) {
-        return false;
+        notificationsAllowed = false;
       }
     }
+
+    if (!notificationsAllowed) return false;
+
+    if (!_exactAlarmPrompted && !await _canScheduleExactAlarms()) {
+      _exactAlarmPrompted = true;
+      await requestExactAlarmsPermission();
+    }
+
+    return true;
   }
 
   /// Rewrites the scheduled notifications when the tracker values changed.
   Future<void> syncNow(TrackerState state) async {
-    if (!Platform.isAndroid || !_initialized || !state.isReady) return;
+    if (!_isAndroid || !_initialized || !state.isReady) return;
     if (_syncing) {
       _resyncRequested = true;
       return;
@@ -245,32 +474,79 @@ class CalorieReminderService {
     }
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshOnResume());
+    }
+  }
+
+  Future<void> _refreshOnResume() async {
+    if (!_isAndroid || !_initialized) return;
+    tz.setLocalLocation(await _resolveLocalLocation());
+    final state = _state;
+    if (state != null && state.isReady) {
+      await syncNow(state);
+    }
+  }
+
   void _handleStateChanged() {
     final state = _state;
     if (state == null || !state.isReady) return;
     unawaited(syncNow(state));
   }
 
+  Future<bool> _canScheduleExactAlarms() async {
+    try {
+      return await _client.canScheduleExactNotifications() ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static bool _hasAnyReminderEnabled(AppConfig config) {
+    return config.dailyReminderEnabled ||
+        config.breakfastReminder.enabled ||
+        config.lunchReminder.enabled ||
+        config.dinnerReminder.enabled;
+  }
+
   Future<void> _syncOnce(TrackerState state) async {
-    final signature = _signatureFor(state);
+    final exactAlarmsAllowed = await _canScheduleExactAlarms();
+    final signature = _signatureFor(
+      state,
+      exactAlarmsAllowed: exactAlarmsAllowed,
+    );
     if (signature == _lastSignature) return;
 
     try {
       await _cancelScheduled();
-      if (state.config.dailyReminderEnabled) {
-        await _schedule(state);
+      if (_hasAnyReminderEnabled(state.config)) {
+        await _schedule(
+          state,
+          scheduleMode: exactAlarmsAllowed
+              ? AndroidScheduleMode.exactAllowWhileIdle
+              : AndroidScheduleMode.inexactAllowWhileIdle,
+        );
       }
       _lastSignature = signature;
     } catch (error) {
-      debugPrint('Could not update daily calorie reminders: $error');
+      debugPrint('Could not update reminders: $error');
     }
   }
 
-  String _signatureFor(TrackerState state) {
+  String _signatureFor(
+    TrackerState state, {
+    required bool exactAlarmsAllowed,
+  }) {
     final config = state.config;
-    final now = DateTime.now();
+    final now = _now();
     final today = DateTime(now.year, now.month, now.day);
     final signature = StringBuffer()
+      ..write(tz.local.name)
+      ..write('|')
+      ..write(exactAlarmsAllowed)
+      ..write('|')
       ..write(config.dailyReminderEnabled)
       ..write('|')
       ..write(config.dailyReminderHour)
@@ -283,13 +559,21 @@ class CalorieReminderService {
     _writeMealSignature(signature, config.lunchReminder);
     _writeMealSignature(signature, config.dinnerReminder);
 
-    for (var offset = 0; offset < _daysAhead; offset++) {
-      final day = DateTime(today.year, today.month, today.day + offset);
+    if (config.dailyReminderEnabled) {
+      for (var offset = 0; offset < _daysAhead; offset++) {
+        final day = DateTime(today.year, today.month, today.day + offset);
+        signature
+          ..write('|')
+          ..write(dateKey(day))
+          ..write(':')
+          ..write(_totalForDate(state, day))
+          ..write('/')
+          ..write(state.totalProteinForDate(day));
+      }
+    } else {
       signature
         ..write('|')
-        ..write(dateKey(day))
-        ..write(':')
-        ..write(_totalForDate(state, day));
+        ..write(dateKey(today));
     }
     return signature.toString();
   }
@@ -306,39 +590,42 @@ class CalorieReminderService {
 
   Future<void> _cancelScheduled() async {
     // Clears every pending reminder, including ids left behind by older
-    // builds that only scheduled the daily summary.
-    await _plugin.cancelAllPendingNotifications();
+    // builds that scheduled per-day meal notifications.
+    await _client.cancelAllPendingNotifications();
   }
 
-  Future<void> _schedule(TrackerState state) async {
+  Future<void> _schedule(
+    TrackerState state, {
+    required AndroidScheduleMode scheduleMode,
+  }) async {
     final config = state.config;
-    final now = tz.TZDateTime.now(tz.local);
+    final now = tz.TZDateTime.from(_now(), tz.local);
     final today = DateTime(now.year, now.month, now.day);
 
     if (config.dailyReminderEnabled) {
-      await _scheduleDailySummary(state, now, today);
+      await _scheduleDailySummary(state, now, today, scheduleMode);
     }
 
     await _scheduleMealReminder(
       type: MealReminderType.breakfast,
       reminder: config.breakfastReminder,
-      baseId: _breakfastNotificationBase,
+      id: _breakfastNotificationId,
       now: now,
-      today: today,
+      scheduleMode: scheduleMode,
     );
     await _scheduleMealReminder(
       type: MealReminderType.lunch,
       reminder: config.lunchReminder,
-      baseId: _lunchNotificationBase,
+      id: _lunchNotificationId,
       now: now,
-      today: today,
+      scheduleMode: scheduleMode,
     );
     await _scheduleMealReminder(
       type: MealReminderType.dinner,
       reminder: config.dinnerReminder,
-      baseId: _dinnerNotificationBase,
+      id: _dinnerNotificationId,
       now: now,
-      today: today,
+      scheduleMode: scheduleMode,
     );
   }
 
@@ -346,6 +633,7 @@ class CalorieReminderService {
     TrackerState state,
     tz.TZDateTime now,
     DateTime today,
+    AndroidScheduleMode scheduleMode,
   ) async {
     final config = state.config;
     for (var offset = 0; offset < _daysAhead; offset++) {
@@ -370,13 +658,13 @@ class CalorieReminderService {
           ? '$calories logged today.'
           : '$calories · $protein logged today.';
 
-      await _plugin.zonedSchedule(
+      await _client.zonedSchedule(
         id: _dailyNotificationBase + offset,
         title: "Today's calories",
         body: body,
         scheduledDate: scheduledDate,
         notificationDetails: _dailyDetails,
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        androidScheduleMode: scheduleMode,
         payload: dateKey(day),
       );
     }
@@ -385,34 +673,40 @@ class CalorieReminderService {
   Future<void> _scheduleMealReminder({
     required MealReminderType type,
     required MealReminder reminder,
-    required int baseId,
+    required int id,
     required tz.TZDateTime now,
-    required DateTime today,
+    required AndroidScheduleMode scheduleMode,
   }) async {
     if (!reminder.enabled) return;
 
-    for (var offset = 0; offset < _daysAhead; offset++) {
-      final day = DateTime(today.year, today.month, today.day + offset);
-      final scheduledDate = tz.TZDateTime(
+    var scheduledDate = tz.TZDateTime(
+      tz.local,
+      now.year,
+      now.month,
+      now.day,
+      reminder.hour,
+      reminder.minute,
+    );
+    if (!scheduledDate.isAfter(now)) {
+      scheduledDate = tz.TZDateTime(
         tz.local,
-        day.year,
-        day.month,
-        day.day,
+        now.year,
+        now.month,
+        now.day + 1,
         reminder.hour,
         reminder.minute,
       );
-      if (!scheduledDate.isAfter(now)) continue;
-
-      await _plugin.zonedSchedule(
-        id: baseId + offset,
-        title: _mealTitle(type),
-        body: _mealBody(type),
-        scheduledDate: scheduledDate,
-        notificationDetails: _mealDetails,
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        payload: dateKey(day),
-      );
     }
+
+    await _client.zonedSchedule(
+      id: id,
+      title: _mealTitle(type),
+      body: _mealBody(type),
+      scheduledDate: scheduledDate,
+      notificationDetails: _mealDetails,
+      androidScheduleMode: scheduleMode,
+      matchDateTimeComponents: DateTimeComponents.time,
+    );
   }
 
   String _mealTitle(MealReminderType type) {
@@ -433,7 +727,7 @@ class CalorieReminderService {
   }
 
   int _totalForDate(TrackerState state, DateTime day) {
-    if (dateKey(day) == dateKey(DateTime.now())) {
+    if (dateKey(day) == dateKey(_now())) {
       return state.todayTotalCalories;
     }
     return state

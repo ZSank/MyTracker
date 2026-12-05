@@ -17,14 +17,38 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _categoryController = TextEditingController();
   bool _changingVault = false;
+  bool _exactAlarmsAllowed = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_refreshExactAlarmStatus());
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _categoryController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshExactAlarmStatus());
+    }
+  }
+
+  Future<void> _refreshExactAlarmStatus() async {
+    final allowed = await CalorieReminderService.instance
+        .canScheduleExactAlarms();
+    if (!mounted || allowed == _exactAlarmsAllowed) return;
+    setState(() => _exactAlarmsAllowed = allowed);
   }
 
   @override
@@ -52,12 +76,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _buildReminderCard(state),
           const SizedBox(height: 12),
           _buildMealRemindersCard(state),
+          if (!_exactAlarmsAllowed && _hasAnyReminderEnabled(state.config)) ...[
+            const SizedBox(height: 12),
+            _buildExactAlarmCard(),
+          ],
           const SizedBox(height: 24),
           const _SectionHeader(
             title: 'Food Categories',
             subtitle: 'Toggle which categories count as junk food.',
           ),
           _buildCategoriesCard(state),
+          const SizedBox(height: 24),
+          const _SectionHeader(
+            title: 'Sleep',
+            subtitle: 'Prompts for logging your nightly sleep.',
+          ),
+          _buildSleepCard(state),
           const SizedBox(height: 24),
           const _SectionHeader(
             title: 'Pre-made Foods',
@@ -251,6 +285,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Widget _buildSleepCard(TrackerState state) {
+    final enabled = state.config.sleepLogReminderEnabled;
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: SwitchListTile(
+        key: const Key('sleep-flag-switch'),
+        secondary: Icon(
+          enabled ? Icons.bedtime_rounded : Icons.bedtime_outlined,
+        ),
+        title: const Text('Sleep log flag'),
+        subtitle: Text(
+          enabled
+              ? "Shows a flag on the home screen when today's sleep is missing."
+              : 'Off',
+        ),
+        value: enabled,
+        onChanged: (value) =>
+            unawaited(state.setSleepLogReminderEnabled(value)),
+      ),
+    );
+  }
+
   Widget _buildMealRemindersCard(TrackerState state) {
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -318,6 +375,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 unawaited(_setMealReminderEnabled(state, type, value)),
           ),
         ],
+      ),
+    );
+  }
+
+  bool _hasAnyReminderEnabled(AppConfig config) {
+    return config.dailyReminderEnabled ||
+        config.breakfastReminder.enabled ||
+        config.lunchReminder.enabled ||
+        config.dinnerReminder.enabled;
+  }
+
+  Widget _buildExactAlarmCard() {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        key: const Key('exact-alarm-permission-tile'),
+        leading: Icon(Icons.alarm_on_rounded, color: colors.primary),
+        title: const Text('Allow exact reminder timing'),
+        subtitle: const Text(
+          'Android may delay reminders without Alarms & reminders access.',
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => unawaited(_requestExactAlarms()),
       ),
     );
   }
@@ -454,6 +535,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<bool> _ensureNotificationsAllowed() async {
     final allowed = await CalorieReminderService.instance.requestPermission();
     if (!mounted) return false;
+    unawaited(_refreshExactAlarmStatus());
     if (allowed) return true;
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -471,6 +553,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
     return false;
+  }
+
+  Future<void> _requestExactAlarms() async {
+    await CalorieReminderService.instance.requestExactAlarmsPermission();
+    await _refreshExactAlarmStatus();
   }
 
   Future<void> _pickReminderTime(TrackerState state) async {

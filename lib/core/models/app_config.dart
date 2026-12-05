@@ -57,6 +57,7 @@ class AppConfig {
     this.dailyReminderEnabled = false,
     this.dailyReminderHour = defaultReminderHour,
     this.dailyReminderMinute = defaultReminderMinute,
+    this.sleepLogReminderEnabled = true,
     this.breakfastReminder = defaultBreakfastReminder,
     this.lunchReminder = defaultLunchReminder,
     this.dinnerReminder = defaultDinnerReminder,
@@ -87,6 +88,7 @@ class AppConfig {
     final reminderEnabled = json['dailyReminderEnabled'];
     final reminderHour = json['dailyReminderHour'];
     final reminderMinute = json['dailyReminderMinute'];
+    final sleepLogReminderEnabled = json['sleepLogReminderEnabled'];
     return AppConfig(
       vaultVersion: vaultVersion is int ? vaultVersion : defaults.vaultVersion,
       dailyCalorieGoal: calorieGoal is int && calorieGoal > 0
@@ -109,6 +111,9 @@ class AppConfig {
           reminderMinute is int && _isValidMinute(reminderMinute)
           ? reminderMinute
           : defaults.dailyReminderMinute,
+      sleepLogReminderEnabled: sleepLogReminderEnabled is bool
+          ? sleepLogReminderEnabled
+          : defaults.sleepLogReminderEnabled,
       breakfastReminder: MealReminder.fromJson(
         json['breakfastReminder'],
         fallback: defaults.breakfastReminder,
@@ -167,6 +172,9 @@ class AppConfig {
   /// Dinner prompt settings.
   final MealReminder dinnerReminder;
 
+  /// Whether the home screen shows a flag to log today's missing sleep.
+  final bool sleepLogReminderEnabled;
+
   MealReminder reminderFor(MealReminderType type) {
     return switch (type) {
       MealReminderType.breakfast => breakfastReminder,
@@ -189,6 +197,7 @@ class AppConfig {
     MealReminder? breakfastReminder,
     MealReminder? lunchReminder,
     MealReminder? dinnerReminder,
+    bool? sleepLogReminderEnabled,
   }) {
     return AppConfig(
       vaultVersion: vaultVersion ?? this.vaultVersion,
@@ -202,6 +211,8 @@ class AppConfig {
       breakfastReminder: breakfastReminder ?? this.breakfastReminder,
       lunchReminder: lunchReminder ?? this.lunchReminder,
       dinnerReminder: dinnerReminder ?? this.dinnerReminder,
+      sleepLogReminderEnabled:
+          sleepLogReminderEnabled ?? this.sleepLogReminderEnabled,
     );
   }
 
@@ -218,6 +229,7 @@ class AppConfig {
       'breakfastReminder': breakfastReminder.toJson(),
       'lunchReminder': lunchReminder.toJson(),
       'dinnerReminder': dinnerReminder.toJson(),
+      'sleepLogReminderEnabled': sleepLogReminderEnabled,
     };
   }
 
