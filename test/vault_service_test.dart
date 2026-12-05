@@ -517,4 +517,54 @@ void main() {
       expect(backups, isNotEmpty);
     },
   );
+
+  test(
+    'monthly logs are written compactly while config and legacy pretty logs still load',
+    () async {
+      final date = DateTime(2026, 12, 5, 9, 30);
+      await vault.writeDailyLog(
+        DailyFoodLog(
+          date: date,
+          entries: [
+            FoodEntry(
+              id: 'compact-1',
+              foodName: 'Oats',
+              calories: 300,
+              category: 'Healthy',
+              timestamp: date,
+            ),
+          ],
+        ),
+      );
+
+      final logRaw = await vault.monthlyLogFile(date).readAsString();
+      expect(logRaw.trimRight().contains('\n'), isFalse);
+
+      final configRaw = await vault.configFile.readAsString();
+      expect(configRaw, contains('\n  '));
+
+      // Existing pretty-printed monthly logs continue to load cleanly.
+      final prettyDate = DateTime(2026, 10, 12, 12, 0);
+      final prettyFile = vault.monthlyLogFile(prettyDate);
+      await prettyFile.writeAsString(
+        const JsonEncoder.withIndent('  ').convert({
+          'month': '2026-10',
+          'entries': [
+            {
+              'id': 'legacy-pretty',
+              'foodName': 'Salad',
+              'calories': 250,
+              'category': 'Healthy',
+              'timestamp': prettyDate.toUtc().toIso8601String(),
+              'quantity': 1,
+            },
+          ],
+        }),
+      );
+
+      final loaded = await vault.loadDailyLog(prettyDate);
+      expect(loaded.entries.single.id, 'legacy-pretty');
+      expect(loaded.entries.single.quantity, 1);
+    },
+  );
 }

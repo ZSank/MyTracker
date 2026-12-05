@@ -215,7 +215,7 @@ class FoodEntry implements TrackerEntry {
       if (protein != null) 'protein': protein,
       if (fats != null) 'fats': fats,
       if (sugar != null) 'sugar': sugar,
-      'quantity': quantity,
+      if (quantity != 1) 'quantity': quantity,
       if (unit != null) 'unit': unit,
       if (comment != null) 'comment': comment,
     };

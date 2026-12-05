@@ -237,6 +237,25 @@ void main() {
       expect(restored.comment, 'Post-workout breakfast');
     });
 
+    test('toJson omits default quantity of 1 and fromJson restores it', () {
+      final single = FoodEntry(
+        id: 'entry-single',
+        foodName: 'Apple',
+        calories: 95,
+        category: 'Healthy',
+        timestamp: DateTime(2026, 11, 23, 8, 30),
+      );
+      final multiple = single.copyWith(id: 'entry-multi', quantity: 2);
+
+      final singleJson = single.toJson();
+      expect(singleJson.containsKey('quantity'), isFalse);
+      expect(FoodEntry.fromJson(singleJson).quantity, 1);
+
+      final multiJson = multiple.toJson();
+      expect(multiJson['quantity'], 2);
+      expect(FoodEntry.fromJson(multiJson).quantity, 2);
+    });
+
     test('fromJson rejects malformed optional fields', () {
       Map<String, dynamic> base() => {
         'id': 'entry',

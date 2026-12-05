@@ -306,7 +306,7 @@ class VaultService {
         'logs',
         'food',
         '${monthKey(log.date)}.json',
-      ], updated.toJson());
+      ], updated.toJson(), pretty: false);
     });
   }
 
@@ -327,7 +327,7 @@ class VaultService {
         'logs',
         'workouts',
         '${monthKey(month)}.json',
-      ], log.toJson()),
+      ], log.toJson(), pretty: false),
     );
   }
 
@@ -344,8 +344,11 @@ class VaultService {
   ) {
     final log = MonthlyBodyLog(month: month, entries: entries);
     return _enqueueWrite(
-      () =>
-          _writeJson(['logs', 'body', '${monthKey(month)}.json'], log.toJson()),
+      () => _writeJson(
+        ['logs', 'body', '${monthKey(month)}.json'],
+        log.toJson(),
+        pretty: false,
+      ),
     );
   }
 
@@ -366,7 +369,7 @@ class VaultService {
         'logs',
         'sleep',
         '${monthKey(month)}.json',
-      ], log.toJson()),
+      ], log.toJson(), pretty: false),
     );
   }
 
@@ -565,11 +568,11 @@ class VaultService {
         byId[entry.id] = entry;
       }
 
-      await _writeJson([
-        'logs',
-        'food',
-        '${monthKey(month)}.json',
-      ], MonthlyFoodLog(month: month, entries: byId.values.toList()).toJson());
+      await _writeJson(
+        ['logs', 'food', '${monthKey(month)}.json'],
+        MonthlyFoodLog(month: month, entries: byId.values.toList()).toJson(),
+        pretty: false,
+      );
     }
 
     for (final segments in migrated) {
@@ -582,8 +585,15 @@ class VaultService {
     }
   }
 
-  Future<void> _writeJson(List<String> segments, Object value) async {
-    final encoded = '${const JsonEncoder.withIndent('  ').convert(value)}\n';
+  Future<void> _writeJson(
+    List<String> segments,
+    Object value, {
+    bool pretty = true,
+  }) async {
+    final encoder = pretty
+        ? const JsonEncoder.withIndent('  ')
+        : const JsonEncoder();
+    final encoded = '${encoder.convert(value)}\n';
     await _vaultStore.writeTextAtomic(segments, encoded);
   }
 
