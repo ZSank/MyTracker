@@ -5,6 +5,7 @@ final NumberFormat _numberFormat = NumberFormat.decimalPattern();
 final NumberFormat _quantityFormat = NumberFormat('#,##0.###');
 final DateFormat _timeFormat = DateFormat.jm();
 final DateFormat _dateTimeFormat = DateFormat.yMMMd().add_jm();
+final DateFormat _buildDateTimeFormat = DateFormat.yMMMd().add_jms();
 final DateFormat _shortDateTimeFormat = DateFormat('MMM d, h:mm a');
 final DateFormat _dayHeaderFormat = DateFormat('EEEE, MMM d');
 
@@ -89,6 +90,10 @@ String formatEntryQuantity(FoodEntry entry) =>
 
 String formatDateTime(DateTime value) =>
     _dateTimeFormat.format(value.toLocal());
+
+/// Date and time down to seconds, used for build timestamps.
+String formatBuildDateTime(DateTime value) =>
+    _buildDateTimeFormat.format(value.toLocal());
 
 /// Compact time label used in the recent entries list.
 String formatEntryTime(DateTime value) {

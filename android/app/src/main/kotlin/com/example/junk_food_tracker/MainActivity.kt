@@ -29,6 +29,19 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
 
+                "getAppInfo" -> {
+                    result.success(
+                        mapOf(
+                            "appName" to applicationInfo.loadLabel(packageManager).toString(),
+                            "packageName" to BuildConfig.APPLICATION_ID,
+                            "versionName" to BuildConfig.VERSION_NAME,
+                            "versionCode" to BuildConfig.VERSION_CODE,
+                            "buildType" to BuildConfig.BUILD_TYPE,
+                            "buildTimestamp" to BuildConfig.BUILD_TIMESTAMP,
+                        )
+                    )
+                }
+
                 else -> result.notImplemented()
             }
         }

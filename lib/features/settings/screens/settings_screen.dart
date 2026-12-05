@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:junk_food_tracker/core/models/app_config.dart';
+import 'package:junk_food_tracker/core/services/app_info_service.dart';
 import 'package:junk_food_tracker/core/services/calorie_reminder_service.dart';
 import 'package:junk_food_tracker/core/state/tracker_state.dart';
 import 'package:junk_food_tracker/features/settings/screens/feature_requests_screen.dart';
@@ -150,6 +151,25 @@ class _SettingsScreenState extends State<SettingsScreen>
                   ),
                 );
               },
+            ),
+          ),
+          const SizedBox(height: 24),
+          const _SectionHeader(
+            title: 'App',
+            subtitle: 'Version and build details for this installation.',
+          ),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              key: const Key('open-about-button'),
+              leading: Icon(
+                Icons.info_outline_rounded,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              title: const Text('About'),
+              subtitle: const Text('View app version and build date'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => unawaited(_showAboutDialog()),
             ),
           ),
         ],
@@ -639,6 +659,15 @@ class _SettingsScreenState extends State<SettingsScreen>
       );
     }
   }
+
+  Future<void> _showAboutDialog() async {
+    final info = await AppInfoService.instance.load();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _AboutAppDialog(info: info),
+    );
+  }
 }
 
 class _SectionHeader extends StatelessWidget {
@@ -744,6 +773,67 @@ class _CalorieGoalDialogState extends State<_CalorieGoalDialog> {
           onPressed: _submit,
           child: const Text('Save'),
         ),
+      ],
+    );
+  }
+}
+
+class _AboutAppDialog extends StatelessWidget {
+  const _AboutAppDialog({required this.info});
+
+  final AppBuildInfo info;
+
+  @override
+  Widget build(BuildContext context) {
+    final buildDateText = info.builtAt == null
+        ? 'Unavailable'
+        : formatBuildDateTime(info.builtAt!);
+
+    return AlertDialog(
+      title: Text(info.appName),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _AboutRow(label: 'Version', value: info.versionLabel),
+          const SizedBox(height: 10),
+          _AboutRow(label: 'Built on', value: buildDateText),
+          const SizedBox(height: 10),
+          _AboutRow(label: 'Build type', value: info.buildType),
+          const SizedBox(height: 10),
+          _AboutRow(label: 'Package', value: info.packageName),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+}
+
+class _AboutRow extends StatelessWidget {
+  const _AboutRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 2),
+        SelectableText(value, style: theme.textTheme.bodyMedium),
       ],
     );
   }
